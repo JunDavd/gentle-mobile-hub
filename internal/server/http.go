@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 // DefaultMaxOutputBytes caps captured stdout and stderr per command at 2 MiB.

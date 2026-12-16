@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 const (

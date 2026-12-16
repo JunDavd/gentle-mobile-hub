@@ -1,4 +1,4 @@
-module github.com/limrun-hub/limrun-hub
+module github.com/JunDavd/gentle-mobile-hub
 
 go 1.25.0
 

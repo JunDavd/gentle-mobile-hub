@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
-	"github.com/limrun-hub/limrun-hub/internal/provider"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/provider"
 )
 
 type stubUnavailableProvider struct {

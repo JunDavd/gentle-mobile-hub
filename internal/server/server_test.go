@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/artifacts"
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/artifacts"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -194,6 +194,9 @@ func TestBearerAuthMiddleware(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body=%q)", rec.Code, tt.wantStatus, rec.Body.String())
 			}
 			if tt.wantStatus == http.StatusUnauthorized {
+				if got := rec.Header().Get("WWW-Authenticate"); got != `Bearer realm="gentle-mobile-hub"` {
+					t.Errorf("WWW-Authenticate = %q, want %q", got, `Bearer realm="gentle-mobile-hub"`)
+				}
 				var body map[string]string
 				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 					t.Fatalf("expected JSON error body, got %q: %v", rec.Body.String(), err)
@@ -565,6 +568,10 @@ func TestMCPEndToEndTools(t *testing.T) {
 		t.Fatalf("MCP client.Connect() failed: %v", err)
 	}
 	defer session.Close()
+
+	if initRes := session.InitializeResult(); initRes == nil || initRes.ServerInfo == nil || initRes.ServerInfo.Name != "gentle-mobile-hub" {
+		t.Fatalf("MCP server implementation name = %+v, want %q", initRes, "gentle-mobile-hub")
+	}
 
 	t.Run("tools/list exposes all 5 core tools", func(t *testing.T) {
 		res, err := session.ListTools(ctx, nil)

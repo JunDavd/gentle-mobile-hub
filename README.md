@@ -1,15 +1,23 @@
-# limrun-hub
+# gentle-mobile-hub
 
-Run **iOS Simulators** on a remote Mac and **Android Emulators** on a remote Windows, Linux, or macOS host directly from **Gentle Shell GPUI** over Tailscale. `limrun-hub` compiles to a single, zero-CGo Go binary exposing an authenticated MCP Streamable HTTP server (`/mcp`), sandboxed binary uploads (`/v1/artifacts`), and live browser streaming previews via `expo-device-hub`.
+Run **iOS Simulators** on a remote Mac and **Android Emulators** on a remote Windows, Linux, or macOS host directly from **Gentle Shell GPUI** over Tailscale. `gentle-mobile-hub` compiles to a single, zero-CGo Go binary exposing an authenticated MCP Streamable HTTP server (`/mcp`), sandboxed binary uploads (`/v1/artifacts`), and live browser streaming previews via `expo-device-hub`.
+
+> **Note:** `gentle-mobile-hub` is an independent open-source community project built to integrate with Gentle Shell and is not officially affiliated with or endorsed by Gentle Shell / Gentleman Programming.
 
 ## Quickstart (3 Steps)
 
-### 1. Verify prerequisites and start `limrun-hub` on the emulator host
+### 1. Install, verify prerequisites, and start `gentle-mobile-hub` on the emulator host
+
+Install via Go (Go 1.24+):
+
+```bash
+go install github.com/JunDavd/gentle-mobile-hub/cmd/gentle-mobile-hub@latest
+```
 
 Check host tooling first (`adb`, `emulator`, `xcrun simctl`, `agent-device`, `expo-device-hub`):
 
 ```bash
-limrun-hub doctor
+gentle-mobile-hub doctor
 ```
 
 Install the optional Node CLIs on the host if `doctor` reports them missing:
@@ -23,8 +31,8 @@ Start the hub on your emulator host (use your Tailscale MagicDNS name for `--pub
 **macOS (Apple Silicon — iOS Simulators + Android Emulators):**
 
 ```bash
-export LIMRUN_TOKEN="$(openssl rand -hex 32)"
-limrun-hub serve \
+export GENTLE_MOBILE_TOKEN="$(openssl rand -hex 32)"
+gentle-mobile-hub serve \
   --addr 0.0.0.0:8787 \
   --public-host mac-mini.tailnet.ts.net
 ```
@@ -32,23 +40,23 @@ limrun-hub serve \
 **Windows (PowerShell — Android Emulators):**
 
 ```powershell
-$env:LIMRUN_TOKEN = "replace-with-random-secret"
-.\limrun-hub-windows-amd64.exe serve `
+$env:GENTLE_MOBILE_TOKEN = "replace-with-random-secret"
+.\gentle-mobile-hub-windows-amd64.exe serve `
   --addr 0.0.0.0:8787 `
   --public-host win-dev.tailnet.ts.net
 ```
 
-> **Local-only mode:** When binding to loopback (`127.0.0.1:8787`, the default), `LIMRUN_TOKEN` is optional. Binding outside loopback without a token is rejected at startup.
+> **Local-only mode:** When binding to loopback (`127.0.0.1:8787`, the default), `GENTLE_MOBILE_TOKEN` is optional. Binding outside loopback without a token is rejected at startup.
 
 ### 2. Connect from Gentle Shell (Windows/WSL or Linux)
 
-Register the remote `limrun-hub` MCP endpoint in Gentle Shell:
+Register the remote `gentle-mobile-hub` MCP endpoint in Gentle Shell:
 
 ```bash
-gentle-shell mcp add limrun-hub \
+gentle-shell mcp add gentle-mobile-hub \
   --transport http \
   --url "http://mac-mini.tailnet.ts.net:8787/mcp" \
-  --header "Authorization: Bearer $LIMRUN_TOKEN"
+  --header "Authorization: Bearer $GENTLE_MOBILE_TOKEN"
 ```
 
 Verify connectivity with `/healthz`:
@@ -59,7 +67,7 @@ curl -fsS http://mac-mini.tailnet.ts.net:8787/healthz
 
 ### 3. Boot a device and open the live preview in Gentle Shell GPUI
 
-Ask your Gentle Shell agent to list and boot a device (or install the included skill at [`skills/limrun-hub/SKILL.md`](skills/limrun-hub/SKILL.md)):
+Ask your Gentle Shell agent to list and boot a device (or install the included skill at [`skills/gentle-mobile-hub/SKILL.md`](skills/gentle-mobile-hub/SKILL.md)):
 
 1. Agent calls `device_list` and `device_boot` → receives an authenticated `previewUrl`.
 2. Open the stream inside Gentle Shell GPUI's built-in browser:
@@ -70,27 +78,27 @@ Ask your Gentle Shell agent to list and boot a device (or install the included s
 
 ## Configuration
 
-CLI flags on `limrun-hub serve` override environment variables.
+CLI flags on `gentle-mobile-hub serve` override environment variables.
 
 | Environment Variable | CLI Flag | Default | Description |
 |---|---|---|---|
-| `LIMRUN_ADDR` | `--addr` | `127.0.0.1:8787` | HTTP listen address (`host:port`). |
-| `LIMRUN_TOKEN` | `--token` | _(empty)_ | Bearer token for `/mcp` and `/v1/artifacts`. **Required** when binding outside loopback. |
-| `LIMRUN_IDLE_TTL` | `--idle-ttl` | `30m` | Duration after which idle booted devices are automatically shut down. |
-| `LIMRUN_PUBLIC_HOST` | `--public-host` | _(derived from bind host)_ | Public hostname/IP embedded in streaming `previewUrl` links (e.g. Tailscale MagicDNS). |
-| `LIMRUN_HUB_PORT` | `--hub-port` | `3400` | Port used by supervised `expo-device-hub`. |
-| `LIMRUN_ARTIFACT_DIR` | `--artifact-dir` | `$TMPDIR/limrun-hub-artifacts` | Directory where uploaded app binaries are staged. |
-| `LIMRUN_MAX_ARTIFACT_MB` | `--max-artifact-mb` | `512` | Maximum upload size in MiB. |
-| `LIMRUN_ANDROID_HOME` | `--android-home` | _(auto-discovered)_ | Explicit Android SDK root path (falls back to `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and standard OS locations). |
+| `GENTLE_MOBILE_ADDR` | `--addr` | `127.0.0.1:8787` | HTTP listen address (`host:port`). |
+| `GENTLE_MOBILE_TOKEN` | `--token` | _(empty)_ | Bearer token for `/mcp` and `/v1/artifacts`. **Required** when binding outside loopback. |
+| `GENTLE_MOBILE_IDLE_TTL` | `--idle-ttl` | `30m` | Duration after which idle booted devices are automatically shut down. |
+| `GENTLE_MOBILE_PUBLIC_HOST` | `--public-host` | _(derived from bind host)_ | Public hostname/IP embedded in streaming `previewUrl` links (e.g. Tailscale MagicDNS). |
+| `GENTLE_MOBILE_HUB_PORT` | `--hub-port` | `3400` | Port used by supervised `expo-device-hub`. |
+| `GENTLE_MOBILE_ARTIFACT_DIR` | `--artifact-dir` | `$TMPDIR/gentle-mobile-hub-artifacts-*` | Directory where uploaded app binaries are staged. |
+| `GENTLE_MOBILE_MAX_ARTIFACT_MB` | `--max-artifact-mb` | `512` | Maximum upload size in MiB. |
+| `GENTLE_MOBILE_ANDROID_HOME` | `--android-home` | _(auto-discovered)_ | Explicit Android SDK root path (falls back to `ANDROID_HOME`, `ANDROID_SDK_ROOT`, and standard OS locations). |
 
 ## CLI Subcommands
 
 | Command | Purpose |
 |---|---|
-| `limrun-hub serve [flags]` | Start the MCP Streamable HTTP server, artifact API, and idle device reaper. |
-| `limrun-hub doctor [--json] [--android-home <dir>]` | Check `adb`, `emulator`, `ffmpeg`, `xcrun simctl`, `agent-device`, and `expo-device-hub`. Exits `0` when at least one device platform is usable. |
-| `limrun-hub version` | Print build version and `GOOS/GOARCH`. |
-| `limrun-hub help` | Print usage information. |
+| `gentle-mobile-hub serve [flags]` | Start the MCP Streamable HTTP server, artifact API, and idle device reaper. |
+| `gentle-mobile-hub doctor [--json] [--android-home <dir>]` | Check `adb`, `emulator`, `ffmpeg`, `xcrun simctl`, `agent-device`, and `expo-device-hub`. Exits `0` when at least one device platform is usable. |
+| `gentle-mobile-hub version` | Print build version and `GOOS/GOARCH`. |
+| `gentle-mobile-hub help` | Print usage information. |
 
 ## MCP Tools
 
@@ -115,27 +123,30 @@ Served via Streamable HTTP at `POST /mcp` using the official Go MCP SDK (`github
 
 ## Security Model
 
-- **Fail-closed network binding**: starting on any non-loopback address without `LIMRUN_TOKEN` fails immediately before opening a socket.
+- **Fail-closed network binding**: starting on any non-loopback address without `GENTLE_MOBILE_TOKEN` fails immediately before opening a socket.
 - **Constant-time Bearer auth**: `/mcp` and `/v1/artifacts` validate tokens in constant time; raw tokens are never logged.
 - **Zero shell interpolation**: all external tools (`adb`, `emulator`, `xcrun`, `agent-device`, `expo-device-hub`) execute via explicit argv slices (`exec.CommandContext`) with bounded output buffers.
 - **Sandboxed artifact storage**: uploads enforce extension allowlisting (`.apk`, `.ipa`, `.zip`), byte-size caps, and random hex IDs to eliminate path traversal; host paths are omitted from API responses and errors.
 - **Authenticated live previews**: `expo-device-hub` is supervised with `--require-token`.
-- **Automatic idle cleanup**: booted devices shut down automatically after `LIMRUN_IDLE_TTL`.
+- **Automatic idle cleanup**: booted devices shut down automatically after `GENTLE_MOBILE_IDLE_TTL`.
 
 ## Building & Cross-Compilation
 
-`limrun-hub` requires Go 1.24+ and uses `CGO_ENABLED=0` for static binaries.
+`gentle-mobile-hub` requires Go 1.24+ and uses `CGO_ENABLED=0` for static binaries.
 
 ```bash
-# Build for your current OS/arch -> dist/limrun-hub
+# Install directly from GitHub
+go install github.com/JunDavd/gentle-mobile-hub/cmd/gentle-mobile-hub@latest
+
+# Build for your current OS/arch -> dist/gentle-mobile-hub
 make build
 
 # Cross-compile static binaries for Linux, Windows, and macOS Apple Silicon
 make cross-build
 # Produces:
-#   dist/limrun-hub-linux-amd64
-#   dist/limrun-hub-windows-amd64.exe
-#   dist/limrun-hub-darwin-arm64
+#   dist/gentle-mobile-hub-linux-amd64
+#   dist/gentle-mobile-hub-windows-amd64.exe
+#   dist/gentle-mobile-hub-darwin-arm64
 
 # Run tests and static analysis
 make vet
@@ -145,4 +156,4 @@ make race
 ## Further Reading
 
 - [Architecture & Security Design](docs/architecture.md) — hexagonal ports, Tailscale sequence flow, and v0.2 roadmap.
-- [Gentle Shell Agent Skill](skills/limrun-hub/SKILL.md) — operational instructions for AI agents controlling remote devices.
+- [Gentle Shell Agent Skill](skills/gentle-mobile-hub/SKILL.md) — operational instructions for AI agents controlling remote devices.

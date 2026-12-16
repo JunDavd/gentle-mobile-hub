@@ -29,7 +29,7 @@ func BearerAuth(token string, next http.Handler) http.Handler {
 
 func writeUnauthorized(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("WWW-Authenticate", `Bearer realm="limrun-hub"`)
+	w.Header().Set("WWW-Authenticate", `Bearer realm="gentle-mobile-hub"`)
 	w.WriteHeader(http.StatusUnauthorized)
 	_, _ = w.Write([]byte(`{"error":"unauthorized"}` + "\n"))
 }

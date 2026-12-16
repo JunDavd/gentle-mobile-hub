@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/stream/expohub"
+	"github.com/JunDavd/gentle-mobile-hub/internal/stream/expohub"
 )
 
 type stubBindProc struct {

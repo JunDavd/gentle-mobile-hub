@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 func mapLookup(values map[string]string) func(string) (string, bool) {
@@ -56,14 +56,14 @@ func TestLoadFromOverrides(t *testing.T) {
 	androidHome := filepath.Join(t.TempDir(), "android-sdk")
 
 	env := map[string]string{
-		"LIMRUN_ADDR":            "0.0.0.0:9090",
-		"LIMRUN_TOKEN":           "super-secret-token",
-		"LIMRUN_IDLE_TTL":        "45m",
-		"LIMRUN_PUBLIC_HOST":     "mac-studio.tail1234.ts.net",
-		"LIMRUN_HUB_PORT":        "3555",
-		"LIMRUN_ARTIFACT_DIR":    artifactDir,
-		"LIMRUN_MAX_ARTIFACT_MB": "1024",
-		"LIMRUN_ANDROID_HOME":    androidHome,
+		"GENTLE_MOBILE_ADDR":            "0.0.0.0:9090",
+		"GENTLE_MOBILE_TOKEN":           "super-secret-token",
+		"GENTLE_MOBILE_IDLE_TTL":        "45m",
+		"GENTLE_MOBILE_PUBLIC_HOST":     "mac-studio.tail1234.ts.net",
+		"GENTLE_MOBILE_HUB_PORT":        "3555",
+		"GENTLE_MOBILE_ARTIFACT_DIR":    artifactDir,
+		"GENTLE_MOBILE_MAX_ARTIFACT_MB": "1024",
+		"GENTLE_MOBILE_ANDROID_HOME":    androidHome,
 	}
 
 	cfg, err := LoadFrom(mapLookup(env))
@@ -210,11 +210,11 @@ func TestLoadFromInvalidEnvParsing(t *testing.T) {
 		name string
 		env  map[string]string
 	}{
-		{name: "invalid idle ttl string", env: map[string]string{"LIMRUN_IDLE_TTL": "not-a-duration"}},
-		{name: "negative idle ttl env", env: map[string]string{"LIMRUN_IDLE_TTL": "-10m"}},
-		{name: "invalid hub port string", env: map[string]string{"LIMRUN_HUB_PORT": "abc"}},
-		{name: "invalid max artifact MB string", env: map[string]string{"LIMRUN_MAX_ARTIFACT_MB": "big"}},
-		{name: "non-loopback addr without token via env", env: map[string]string{"LIMRUN_ADDR": "0.0.0.0:8787"}},
+		{name: "invalid idle ttl string", env: map[string]string{"GENTLE_MOBILE_IDLE_TTL": "not-a-duration"}},
+		{name: "negative idle ttl env", env: map[string]string{"GENTLE_MOBILE_IDLE_TTL": "-10m"}},
+		{name: "invalid hub port string", env: map[string]string{"GENTLE_MOBILE_HUB_PORT": "abc"}},
+		{name: "invalid max artifact MB string", env: map[string]string{"GENTLE_MOBILE_MAX_ARTIFACT_MB": "big"}},
+		{name: "non-loopback addr without token via env", env: map[string]string{"GENTLE_MOBILE_ADDR": "0.0.0.0:8787"}},
 	}
 
 	for _, tt := range tests {
@@ -228,12 +228,12 @@ func TestLoadFromInvalidEnvParsing(t *testing.T) {
 }
 
 func TestLoadReadsProcessEnv(t *testing.T) {
-	t.Setenv("LIMRUN_ADDR", "127.0.0.1:8899")
-	t.Setenv("LIMRUN_TOKEN", "env-token")
-	t.Setenv("LIMRUN_IDLE_TTL", "15m")
-	t.Setenv("LIMRUN_HUB_PORT", "3456")
-	t.Setenv("LIMRUN_MAX_ARTIFACT_MB", "256")
-	t.Setenv("LIMRUN_PUBLIC_HOST", "box.ts.net")
+	t.Setenv("GENTLE_MOBILE_ADDR", "127.0.0.1:8899")
+	t.Setenv("GENTLE_MOBILE_TOKEN", "env-token")
+	t.Setenv("GENTLE_MOBILE_IDLE_TTL", "15m")
+	t.Setenv("GENTLE_MOBILE_HUB_PORT", "3456")
+	t.Setenv("GENTLE_MOBILE_MAX_ARTIFACT_MB", "256")
+	t.Setenv("GENTLE_MOBILE_PUBLIC_HOST", "box.ts.net")
 
 	cfg, err := Load()
 	if err != nil {

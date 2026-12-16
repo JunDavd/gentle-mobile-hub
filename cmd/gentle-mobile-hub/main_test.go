@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 func emptyEnv(string) string {
@@ -91,7 +91,7 @@ func (b *syncBuffer) String() string {
 }
 
 func TestRunBasicSubcommands(t *testing.T) {
-	expectedVersion := fmt.Sprintf("limrun-hub %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+	expectedVersion := fmt.Sprintf("gentle-mobile-hub %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 
 	tests := []struct {
 		name           string
@@ -363,23 +363,25 @@ func TestRunServeFailsNonLoopbackWithoutToken(t *testing.T) {
 			args: []string{"serve", "--addr", "0.0.0.0:8787", "--artifact-dir", t.TempDir()},
 		},
 		{
-			name: "env LIMRUN_ADDR non-loopback without token fails",
+			name: "env GENTLE_MOBILE_ADDR non-loopback without token fails",
 			args: []string{"serve", "--artifact-dir", t.TempDir()},
 			env: map[string]string{
-				"LIMRUN_ADDR": "100.64.0.10:8787",
+				"GENTLE_MOBILE_ADDR": "100.64.0.10:8787",
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
 			var stdout, stderr bytes.Buffer
-			code := run(context.Background(), tt.args, mapEnv(tt.env), &stdout, &stderr)
+			code := run(ctx, tt.args, mapEnv(tt.env), &stdout, &stderr)
 			if code == 0 {
 				t.Fatalf("expected non-zero exit code, got 0 (stdout=%q stderr=%q)", stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), "LIMRUN_TOKEN") {
-				t.Errorf("stderr %q does not mention LIMRUN_TOKEN", stderr.String())
+			if !strings.Contains(stderr.String(), "GENTLE_MOBILE_TOKEN") {
+				t.Errorf("stderr %q does not mention GENTLE_MOBILE_TOKEN", stderr.String())
 			}
 		})
 	}

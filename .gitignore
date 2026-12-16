@@ -1,6 +1,6 @@
 # Compiled binaries and build artifacts
-/limrun-hub
-/limrun-hub.exe
+/gentle-mobile-hub
+/gentle-mobile-hub.exe
 /dist/
 *.exe
 *.exe~

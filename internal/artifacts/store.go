@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 const idByteLength = 16 // 32 lowercase hex characters
@@ -39,7 +39,7 @@ func NewStore(baseDir string, maxBytes int64) (*Store, error) {
 	trimmedDir := strings.TrimSpace(baseDir)
 	owned := false
 	if trimmedDir == "" {
-		dir, err := os.MkdirTemp("", "limrun-hub-artifacts-*")
+		dir, err := os.MkdirTemp("", "gentle-mobile-hub-artifacts-*")
 		if err != nil {
 			return nil, fmt.Errorf("create artifact temp directory: %w", err)
 		}

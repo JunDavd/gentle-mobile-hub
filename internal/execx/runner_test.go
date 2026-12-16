@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 // TestHelperProcess is invoked as a subprocess by OSRunner tests so tests remain
 // deterministic and cross-platform without relying on external shell binaries.
 func TestHelperProcess(t *testing.T) {
-	if os.Getenv("LIMRUN_TEST_HELPER") != "1" {
+	if os.Getenv("GENTLE_MOBILE_TEST_HELPER") != "1" {
 		return
 	}
 
@@ -92,7 +92,7 @@ func TestOSRunnerNormalExecutionAndNoShellInterpolation(t *testing.T) {
 	rawArg := "$(echo injected); && `uname`"
 	res, err := r.RunWithEnv(
 		ctx,
-		[]string{"LIMRUN_TEST_HELPER=1"},
+		[]string{"GENTLE_MOBILE_TEST_HELPER=1"},
 		os.Args[0],
 		helperArgs("echo", "hello", rawArg)...,
 	)
@@ -118,7 +118,7 @@ func TestOSRunnerNonZeroExitCode(t *testing.T) {
 
 	res, err := r.RunWithEnv(
 		ctx,
-		[]string{"LIMRUN_TEST_HELPER=1"},
+		[]string{"GENTLE_MOBILE_TEST_HELPER=1"},
 		os.Args[0],
 		helperArgs("exit", "42")...,
 	)
@@ -145,7 +145,7 @@ func TestOSRunnerContextTimeoutAndCancel(t *testing.T) {
 
 		_, err := r.RunWithEnv(
 			ctx,
-			[]string{"LIMRUN_TEST_HELPER=1"},
+			[]string{"GENTLE_MOBILE_TEST_HELPER=1"},
 			os.Args[0],
 			helperArgs("sleep", "5s")...,
 		)
@@ -163,7 +163,7 @@ func TestOSRunnerContextTimeoutAndCancel(t *testing.T) {
 
 		_, err := r.RunWithEnv(
 			ctx,
-			[]string{"LIMRUN_TEST_HELPER=1"},
+			[]string{"GENTLE_MOBILE_TEST_HELPER=1"},
 			os.Args[0],
 			helperArgs("sleep", "5s")...,
 		)
@@ -174,23 +174,23 @@ func TestOSRunnerContextTimeoutAndCancel(t *testing.T) {
 }
 
 func TestOSRunnerCustomEnv(t *testing.T) {
-	t.Setenv("LIMRUN_EXISTING_VAR", "from-parent")
+	t.Setenv("GENTLE_MOBILE_EXISTING_VAR", "from-parent")
 
 	r := NewOSRunner()
 	res, err := r.RunWithEnv(
 		context.Background(),
 		[]string{
-			"LIMRUN_TEST_HELPER=1",
-			"LIMRUN_CUSTOM_VAR=override-val",
-			"LIMRUN_EXISTING_VAR=overridden-by-child",
+			"GENTLE_MOBILE_TEST_HELPER=1",
+			"GENTLE_MOBILE_CUSTOM_VAR=override-val",
+			"GENTLE_MOBILE_EXISTING_VAR=overridden-by-child",
 		},
 		os.Args[0],
-		helperArgs("env", "LIMRUN_CUSTOM_VAR", "LIMRUN_EXISTING_VAR")...,
+		helperArgs("env", "GENTLE_MOBILE_CUSTOM_VAR", "GENTLE_MOBILE_EXISTING_VAR")...,
 	)
 	if err != nil {
 		t.Fatalf("RunWithEnv() unexpected error: %v", err)
 	}
-	want := "LIMRUN_CUSTOM_VAR=override-val\nLIMRUN_EXISTING_VAR=overridden-by-child\n"
+	want := "GENTLE_MOBILE_CUSTOM_VAR=override-val\nGENTLE_MOBILE_EXISTING_VAR=overridden-by-child\n"
 	if res.Stdout != want {
 		t.Errorf("Stdout = %q, want %q", res.Stdout, want)
 	}
@@ -202,7 +202,7 @@ func TestOSRunnerOutputCapping(t *testing.T) {
 
 	res, err := r.RunWithEnv(
 		context.Background(),
-		[]string{"LIMRUN_TEST_HELPER=1"},
+		[]string{"GENTLE_MOBILE_TEST_HELPER=1"},
 		os.Args[0],
 		helperArgs("flood", "4096")...,
 	)
@@ -237,7 +237,7 @@ func TestOSRunnerValidationAndLookPath(t *testing.T) {
 	})
 
 	t.Run("missing binary returns ErrToolUnavailable", func(t *testing.T) {
-		const bogus = "limrun-definitely-nonexistent-binary-999999"
+		const bogus = "gentle-mobile-hub-definitely-nonexistent-binary-999999"
 		res, err := r.Run(context.Background(), bogus)
 		if !errors.Is(err, domain.ErrToolUnavailable) {
 			t.Fatalf("Run(%q) error = %v, want %v", bogus, err, domain.ErrToolUnavailable)

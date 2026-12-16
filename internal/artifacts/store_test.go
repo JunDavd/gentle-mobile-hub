@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 func TestNewStoreValidation(t *testing.T) {
@@ -31,6 +31,9 @@ func TestNewStoreValidation(t *testing.T) {
 		dir := store.BaseDir()
 		if dir == "" {
 			t.Fatal("BaseDir() returned empty string")
+		}
+		if !strings.HasPrefix(filepath.Base(dir), "gentle-mobile-hub-artifacts-") {
+			t.Fatalf("temp dir basename = %q, want prefix %q", filepath.Base(dir), "gentle-mobile-hub-artifacts-")
 		}
 		if _, err := os.Stat(dir); err != nil {
 			t.Fatalf("expected temp dir %q to exist: %v", dir, err)

@@ -16,16 +16,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/artifacts"
-	"github.com/limrun-hub/limrun-hub/internal/config"
-	"github.com/limrun-hub/limrun-hub/internal/domain"
-	"github.com/limrun-hub/limrun-hub/internal/driver/agentdevice"
-	"github.com/limrun-hub/limrun-hub/internal/execx"
-	"github.com/limrun-hub/limrun-hub/internal/provider"
-	"github.com/limrun-hub/limrun-hub/internal/provider/android"
-	"github.com/limrun-hub/limrun-hub/internal/provider/ios"
-	"github.com/limrun-hub/limrun-hub/internal/server"
-	"github.com/limrun-hub/limrun-hub/internal/stream/expohub"
+	"github.com/JunDavd/gentle-mobile-hub/internal/artifacts"
+	"github.com/JunDavd/gentle-mobile-hub/internal/config"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/driver/agentdevice"
+	"github.com/JunDavd/gentle-mobile-hub/internal/execx"
+	"github.com/JunDavd/gentle-mobile-hub/internal/provider"
+	"github.com/JunDavd/gentle-mobile-hub/internal/provider/android"
+	"github.com/JunDavd/gentle-mobile-hub/internal/provider/ios"
+	"github.com/JunDavd/gentle-mobile-hub/internal/server"
+	"github.com/JunDavd/gentle-mobile-hub/internal/stream/expohub"
 )
 
 const (
@@ -131,10 +131,10 @@ func runWithDeps(
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, `limrun-hub %s — Remote iOS Simulator & Android Emulator hub for Gentle Shell
+	fmt.Fprintf(w, `gentle-mobile-hub %s — Remote iOS Simulator & Android Emulator hub for Gentle Shell
 
 Usage:
-  limrun-hub <command> [flags]
+  gentle-mobile-hub <command> [flags]
 
 Commands:
   serve     Start the MCP Streamable HTTP server and artifact upload API
@@ -142,7 +142,7 @@ Commands:
   version   Print build version and target platform
   help      Show this help message
 
-Run "limrun-hub <command> --help" for command-specific flags.
+Run "gentle-mobile-hub <command> --help" for command-specific flags.
 `, version)
 }
 
@@ -159,7 +159,7 @@ func runVersion(args []string, stdout, stderr io.Writer, deps cliDeps) int {
 		fmt.Fprintf(stderr, "error: unexpected arguments for version: %s\n", strings.Join(fs.Args(), " "))
 		return 2
 	}
-	fmt.Fprintf(stdout, "limrun-hub %s (%s/%s)\n", version, deps.goos, deps.goarch)
+	fmt.Fprintf(stdout, "gentle-mobile-hub %s (%s/%s)\n", version, deps.goos, deps.goarch)
 	return 0
 }
 
@@ -173,7 +173,7 @@ func runDoctor(
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: limrun-hub doctor [flags]\n\nFlags:\n")
+		fmt.Fprintf(stderr, "Usage: gentle-mobile-hub doctor [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 
@@ -182,7 +182,7 @@ func runDoctor(
 		androidHome string
 	)
 	fs.BoolVar(&jsonOut, "json", false, "Output diagnostic report as JSON")
-	fs.StringVar(&androidHome, "android-home", "", "Override Android SDK root path (env: LIMRUN_ANDROID_HOME)")
+	fs.StringVar(&androidHome, "android-home", "", "Override Android SDK root path (env: GENTLE_MOBILE_ANDROID_HOME)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -198,7 +198,7 @@ func runDoctor(
 	overrides := map[string]string{}
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "android-home" {
-			overrides["LIMRUN_ANDROID_HOME"] = androidHome
+			overrides["GENTLE_MOBILE_ANDROID_HOME"] = androidHome
 		}
 	})
 
@@ -276,7 +276,7 @@ func buildDoctorReport(goos, goarch string, checks []domain.DoctorCheck) doctorR
 			)
 		} else {
 			guidance = append(guidance,
-				"Install Android SDK (platform-tools + emulator) and set ANDROID_HOME (or pass --android-home), or run limrun-hub on a macOS host with Xcode for iOS Simulators.",
+				"Install Android SDK (platform-tools + emulator) and set ANDROID_HOME (or pass --android-home), or run gentle-mobile-hub on a macOS host with Xcode for iOS Simulators.",
 			)
 		}
 	}
@@ -311,7 +311,7 @@ func doctorStatusLabel(c domain.DoctorCheck) string {
 
 func writeDoctorText(w io.Writer, rep doctorReport) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "limrun-hub doctor (%s, %s/%s)\n\n", rep.Version, rep.OS, rep.Arch)
+	fmt.Fprintf(&b, "gentle-mobile-hub doctor (%s, %s/%s)\n\n", rep.Version, rep.OS, rep.Arch)
 
 	for _, c := range rep.Checks {
 		tag := "[" + c.Status + "]"
@@ -353,7 +353,7 @@ func runServe(
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: limrun-hub serve [flags]\n\nFlags:\n")
+		fmt.Fprintf(stderr, "Usage: gentle-mobile-hub serve [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 
@@ -367,14 +367,14 @@ func runServe(
 		maxArtifactMB string
 		androidHome   string
 	)
-	fs.StringVar(&addr, "addr", "", "HTTP listen address (env: LIMRUN_ADDR, default: 127.0.0.1:8787)")
-	fs.StringVar(&token, "token", "", "Bearer auth token (env: LIMRUN_TOKEN; required when binding outside loopback)")
-	fs.StringVar(&idleTTL, "idle-ttl", "", "Idle device shutdown TTL duration (env: LIMRUN_IDLE_TTL, default: 30m)")
-	fs.StringVar(&publicHost, "public-host", "", "Public hostname for streaming preview URLs (env: LIMRUN_PUBLIC_HOST)")
-	fs.StringVar(&hubPort, "hub-port", "", "Port for expo-device-hub (env: LIMRUN_HUB_PORT, default: 3400)")
-	fs.StringVar(&artifactDir, "artifact-dir", "", "Directory for staged artifacts (env: LIMRUN_ARTIFACT_DIR)")
-	fs.StringVar(&maxArtifactMB, "max-artifact-mb", "", "Max upload artifact size in MiB (env: LIMRUN_MAX_ARTIFACT_MB, default: 512)")
-	fs.StringVar(&androidHome, "android-home", "", "Android SDK root path (env: LIMRUN_ANDROID_HOME)")
+	fs.StringVar(&addr, "addr", "", "HTTP listen address (env: GENTLE_MOBILE_ADDR, default: 127.0.0.1:8787)")
+	fs.StringVar(&token, "token", "", "Bearer auth token (env: GENTLE_MOBILE_TOKEN; required when binding outside loopback)")
+	fs.StringVar(&idleTTL, "idle-ttl", "", "Idle device shutdown TTL duration (env: GENTLE_MOBILE_IDLE_TTL, default: 30m)")
+	fs.StringVar(&publicHost, "public-host", "", "Public hostname for streaming preview URLs (env: GENTLE_MOBILE_PUBLIC_HOST)")
+	fs.StringVar(&hubPort, "hub-port", "", "Port for expo-device-hub (env: GENTLE_MOBILE_HUB_PORT, default: 3400)")
+	fs.StringVar(&artifactDir, "artifact-dir", "", "Directory for staged artifacts (env: GENTLE_MOBILE_ARTIFACT_DIR)")
+	fs.StringVar(&maxArtifactMB, "max-artifact-mb", "", "Max upload artifact size in MiB (env: GENTLE_MOBILE_MAX_ARTIFACT_MB, default: 512)")
+	fs.StringVar(&androidHome, "android-home", "", "Android SDK root path (env: GENTLE_MOBILE_ANDROID_HOME)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -391,21 +391,21 @@ func runServe(
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "addr":
-			overrides["LIMRUN_ADDR"] = addr
+			overrides["GENTLE_MOBILE_ADDR"] = addr
 		case "token":
-			overrides["LIMRUN_TOKEN"] = token
+			overrides["GENTLE_MOBILE_TOKEN"] = token
 		case "idle-ttl":
-			overrides["LIMRUN_IDLE_TTL"] = idleTTL
+			overrides["GENTLE_MOBILE_IDLE_TTL"] = idleTTL
 		case "public-host":
-			overrides["LIMRUN_PUBLIC_HOST"] = publicHost
+			overrides["GENTLE_MOBILE_PUBLIC_HOST"] = publicHost
 		case "hub-port":
-			overrides["LIMRUN_HUB_PORT"] = hubPort
+			overrides["GENTLE_MOBILE_HUB_PORT"] = hubPort
 		case "artifact-dir":
-			overrides["LIMRUN_ARTIFACT_DIR"] = artifactDir
+			overrides["GENTLE_MOBILE_ARTIFACT_DIR"] = artifactDir
 		case "max-artifact-mb":
-			overrides["LIMRUN_MAX_ARTIFACT_MB"] = maxArtifactMB
+			overrides["GENTLE_MOBILE_MAX_ARTIFACT_MB"] = maxArtifactMB
 		case "android-home":
-			overrides["LIMRUN_ANDROID_HOME"] = androidHome
+			overrides["GENTLE_MOBILE_ANDROID_HOME"] = androidHome
 		}
 	})
 
@@ -471,7 +471,7 @@ func runServe(
 	}
 
 	fmt.Fprintf(stdout,
-		"limrun-hub %s listening on %s\n"+
+		"gentle-mobile-hub %s listening on %s\n"+
 			"  MCP endpoint:       %s/mcp\n"+
 			"  Artifacts endpoint: %s/v1/artifacts\n"+
 			"  Health endpoint:    %s/healthz\n"+
@@ -489,7 +489,7 @@ func runServe(
 	var serveErr error
 	select {
 	case <-ctx.Done():
-		fmt.Fprintf(stdout, "shutting down limrun-hub...\n")
+		fmt.Fprintf(stdout, "shutting down gentle-mobile-hub...\n")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
 		defer cancel()
 
@@ -547,7 +547,7 @@ func doctorConfigLookup(env func(string) string, overrides map[string]string) fu
 	base := overlayLookup(env, overrides)
 	return func(key string) (string, bool) {
 		switch key {
-		case "LIMRUN_ANDROID_HOME", "LIMRUN_PUBLIC_HOST", "LIMRUN_HUB_PORT":
+		case "GENTLE_MOBILE_ANDROID_HOME", "GENTLE_MOBILE_PUBLIC_HOST", "GENTLE_MOBILE_HUB_PORT":
 			return base(key)
 		default:
 			return "", false

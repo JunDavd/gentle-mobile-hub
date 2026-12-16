@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 const defaultBinary = "agent-device"
@@ -140,7 +140,7 @@ func (d *Driver) runTextAction(ctx context.Context, binPath string, args []strin
 }
 
 func (d *Driver) runScreenshot(ctx context.Context, binPath string, platform domain.Platform, deviceID string) (domain.ActionResult, error) {
-	tmpFile, err := os.CreateTemp(d.tempDir, "limrun-screenshot-*.png")
+	tmpFile, err := os.CreateTemp(d.tempDir, "gentle-mobile-screenshot-*.png")
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("create temp screenshot file: %w", err)
 	}

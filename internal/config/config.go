@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
 
 const (
@@ -18,7 +18,7 @@ const (
 	DefaultMaxArtifactMB = int64(512)
 )
 
-// Config holds runtime configuration for limrun-hub.
+// Config holds runtime configuration for gentle-mobile-hub.
 type Config struct {
 	Addr          string
 	Token         string
@@ -54,40 +54,40 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		return cfg, cfg.Validate()
 	}
 
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_ADDR"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_ADDR"); ok {
 		cfg.Addr = v
 	}
-	if v, ok := lookup("LIMRUN_TOKEN"); ok {
+	if v, ok := lookup("GENTLE_MOBILE_TOKEN"); ok {
 		cfg.Token = strings.TrimSpace(v)
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_IDLE_TTL"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_IDLE_TTL"); ok {
 		d, err := time.ParseDuration(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("%w: invalid LIMRUN_IDLE_TTL %q: %v", domain.ErrInvalidInput, v, err)
+			return Config{}, fmt.Errorf("%w: invalid GENTLE_MOBILE_IDLE_TTL %q: %v", domain.ErrInvalidInput, v, err)
 		}
 		cfg.IdleTTL = d
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_PUBLIC_HOST"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_PUBLIC_HOST"); ok {
 		cfg.PublicHost = v
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_HUB_PORT"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_HUB_PORT"); ok {
 		p, err := strconv.Atoi(v)
 		if err != nil {
-			return Config{}, fmt.Errorf("%w: invalid LIMRUN_HUB_PORT %q: %v", domain.ErrInvalidInput, v, err)
+			return Config{}, fmt.Errorf("%w: invalid GENTLE_MOBILE_HUB_PORT %q: %v", domain.ErrInvalidInput, v, err)
 		}
 		cfg.HubPort = p
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_ARTIFACT_DIR"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_ARTIFACT_DIR"); ok {
 		cfg.ArtifactDir = v
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_MAX_ARTIFACT_MB"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_MAX_ARTIFACT_MB"); ok {
 		mb, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return Config{}, fmt.Errorf("%w: invalid LIMRUN_MAX_ARTIFACT_MB %q: %v", domain.ErrInvalidInput, v, err)
+			return Config{}, fmt.Errorf("%w: invalid GENTLE_MOBILE_MAX_ARTIFACT_MB %q: %v", domain.ErrInvalidInput, v, err)
 		}
 		cfg.MaxArtifactMB = mb
 	}
-	if v, ok := lookupTrimmed(lookup, "LIMRUN_ANDROID_HOME"); ok {
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_ANDROID_HOME"); ok {
 		cfg.AndroidHome = v
 	}
 
@@ -101,29 +101,29 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 func (c Config) Validate() error {
 	host, portStr, err := net.SplitHostPort(strings.TrimSpace(c.Addr))
 	if err != nil {
-		return fmt.Errorf("%w: invalid LIMRUN_ADDR %q: %v", domain.ErrInvalidInput, c.Addr, err)
+		return fmt.Errorf("%w: invalid GENTLE_MOBILE_ADDR %q: %v", domain.ErrInvalidInput, c.Addr, err)
 	}
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 0 || port > 65535 {
-		return fmt.Errorf("%w: invalid port in LIMRUN_ADDR %q", domain.ErrInvalidInput, c.Addr)
+		return fmt.Errorf("%w: invalid port in GENTLE_MOBILE_ADDR %q", domain.ErrInvalidInput, c.Addr)
 	}
 
 	if !isLoopbackHost(host) && strings.TrimSpace(c.Token) == "" {
 		return fmt.Errorf(
-			"%w: LIMRUN_TOKEN is required when LIMRUN_ADDR (%q) binds outside loopback (127.0.0.1, localhost, [::1])",
+			"%w: GENTLE_MOBILE_TOKEN is required when GENTLE_MOBILE_ADDR (%q) binds outside loopback (127.0.0.1, localhost, [::1])",
 			domain.ErrInvalidInput,
 			c.Addr,
 		)
 	}
 
 	if c.IdleTTL <= 0 {
-		return fmt.Errorf("%w: LIMRUN_IDLE_TTL must be positive, got %v", domain.ErrInvalidInput, c.IdleTTL)
+		return fmt.Errorf("%w: GENTLE_MOBILE_IDLE_TTL must be positive, got %v", domain.ErrInvalidInput, c.IdleTTL)
 	}
 	if c.MaxArtifactMB <= 0 {
-		return fmt.Errorf("%w: LIMRUN_MAX_ARTIFACT_MB must be positive, got %d", domain.ErrInvalidInput, c.MaxArtifactMB)
+		return fmt.Errorf("%w: GENTLE_MOBILE_MAX_ARTIFACT_MB must be positive, got %d", domain.ErrInvalidInput, c.MaxArtifactMB)
 	}
 	if c.HubPort <= 0 || c.HubPort > 65535 {
-		return fmt.Errorf("%w: LIMRUN_HUB_PORT must be between 1 and 65535, got %d", domain.ErrInvalidInput, c.HubPort)
+		return fmt.Errorf("%w: GENTLE_MOBILE_HUB_PORT must be between 1 and 65535, got %d", domain.ErrInvalidInput, c.HubPort)
 	}
 
 	return nil

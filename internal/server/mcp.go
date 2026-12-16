@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/limrun-hub/limrun-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -73,7 +73,7 @@ func NewMCPServer(version string, devices domain.DeviceManager, ui domain.UIDriv
 	}
 
 	s := mcp.NewServer(&mcp.Implementation{
-		Name:    "limrun-hub",
+		Name:    "gentle-mobile-hub",
 		Version: version,
 	}, nil)
 

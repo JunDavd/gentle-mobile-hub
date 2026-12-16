@@ -1,22 +1,22 @@
 ---
-name: limrun-hub
-description: "Trigger: remote iOS simulator, remote Android emulator, limrun-hub, mobile app preview, device_boot, device_act. Operate remote iOS and Android devices via limrun-hub MCP and open live previews in Gentle Shell GPUI."
+name: gentle-mobile-hub
+description: "Trigger: remote iOS simulator, remote Android emulator, gentle-mobile-hub, mobile app preview, device_boot, device_act. Operate remote iOS and Android devices via gentle-mobile-hub MCP and open live previews in Gentle Shell GPUI."
 license: MIT
 metadata:
-  author: limrun-hub
+  author: gentle-mobile-hub
   version: "0.1"
 ---
 
 ## When to Use
 
-Use this skill when building, installing, inspecting, or testing an iOS or Android app on a remote (or local) `limrun-hub` MCP server from Gentle Shell.
+Use this skill when building, installing, inspecting, or testing an iOS or Android app on a remote (or local) `gentle-mobile-hub` MCP server from Gentle Shell.
 
 ## Hard Rules
 
-- **Never hardcode or print tokens**: always read `LIMRUN_TOKEN` from the environment or MCP configuration; never echo raw Bearer tokens in terminal output, code, or chat replies.
+- **Never hardcode or print tokens**: always read `GENTLE_MOBILE_TOKEN` from the environment or MCP configuration; never echo raw Bearer tokens in terminal output, code, or chat replies.
 - **Prefer semantic snapshots over blind coordinates**: run `device_act` with `action: "snapshot"` first to inspect the UI tree and element references, then use `press` or `fill` against those targets. Reserve `screenshot` for visual verification.
-- **Upload remote binaries via `/v1/artifacts`**: when `limrun-hub` runs on another machine (for example a remote Mac over Tailscale), upload `.apk`, `.ipa`, or `.zip` builds to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `limrun-hub` host.
-- **Always shut down devices when finished**: call `device_shutdown` at the end of a test run so simulators and emulators do not stay warm until `LIMRUN_IDLE_TTL` expires.
+- **Upload remote binaries via `/v1/artifacts`**: when `gentle-mobile-hub` runs on another machine (for example a remote Mac over Tailscale), upload `.apk`, `.ipa`, or `.zip` builds to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `gentle-mobile-hub` host.
+- **Always shut down devices when finished**: call `device_shutdown` at the end of a test run so simulators and emulators do not stay warm until `GENTLE_MOBILE_IDLE_TTL` expires.
 
 ## Standard Workflow
 
@@ -29,8 +29,8 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
 4. **Stage and install the app binary** (skip if already installed):
    - Upload the build from the client machine:
      ```bash
-     curl -fsS -X POST "$LIMRUN_URL/v1/artifacts" \
-       -H "Authorization: Bearer $LIMRUN_TOKEN" \
+     curl -fsS -X POST "$GENTLE_MOBILE_URL/v1/artifacts" \
+       -H "Authorization: Bearer $GENTLE_MOBILE_TOKEN" \
        -F "file=@./path/to/app.apk"
      ```
      (Or raw upload with `-H "X-Filename: app.apk" --data-binary @./path/to/app.apk`.)
@@ -54,6 +54,6 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
 
 ## Troubleshooting
 
-- **HTTP 401 on `/mcp` or `/v1/artifacts`**: verify the client's `Authorization: Bearer <token>` header matches `LIMRUN_TOKEN` on the host.
-- **iOS unsupported error**: iOS Simulators require `limrun-hub` running on a macOS host with full Xcode (`xcrun simctl`).
-- **Missing host tools**: run `limrun-hub doctor` on the emulator host to verify `adb`, `emulator`, `xcrun simctl`, `agent-device`, and `expo-device-hub`.
+- **HTTP 401 on `/mcp` or `/v1/artifacts`**: verify the client's `Authorization: Bearer <token>` header matches `GENTLE_MOBILE_TOKEN` on the host.
+- **iOS unsupported error**: iOS Simulators require `gentle-mobile-hub` running on a macOS host with full Xcode (`xcrun simctl`).
+- **Missing host tools**: run `gentle-mobile-hub doctor` on the emulator host to verify `adb`, `emulator`, `xcrun simctl`, `agent-device`, and `expo-device-hub`.
