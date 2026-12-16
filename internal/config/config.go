@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,12 +31,13 @@ type Config struct {
 }
 
 // Defaults returns the default configuration values.
+// ArtifactDir defaults to empty so the artifact store creates a private
+// per-run directory via os.MkdirTemp and removes it on Close.
 func Defaults() Config {
 	return Config{
 		Addr:          DefaultAddr,
 		IdleTTL:       DefaultIdleTTL,
 		HubPort:       DefaultHubPort,
-		ArtifactDir:   filepath.Join(os.TempDir(), "limrun-hub-artifacts"),
 		MaxArtifactMB: DefaultMaxArtifactMB,
 	}
 }

@@ -117,16 +117,25 @@ func (r *Registry) List(ctx context.Context, platform domain.Platform) ([]domain
 	}
 
 	var all []domain.Device
+	var firstUnavailableErr error
+	succeeded := false
 	for _, plat := range r.platforms {
 		p := r.providers[plat]
 		devs, err := p.List(ctx)
 		if err != nil {
-			if errors.Is(err, domain.ErrUnsupportedPlatform) {
+			if errors.Is(err, domain.ErrUnsupportedPlatform) || errors.Is(err, domain.ErrToolUnavailable) {
+				if firstUnavailableErr == nil {
+					firstUnavailableErr = err
+				}
 				continue
 			}
 			return nil, err
 		}
+		succeeded = true
 		all = append(all, devs...)
+	}
+	if !succeeded && firstUnavailableErr != nil {
+		return nil, firstUnavailableErr
 	}
 	return all, nil
 }

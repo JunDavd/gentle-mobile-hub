@@ -282,8 +282,12 @@ func (s *Supervisor) waitUntilReady(ctx context.Context, tokenCh <-chan string, 
 	ticker := time.NewTicker(s.pollInterval)
 	defer ticker.Stop()
 
-	readyHost := "127.0.0.1"
-	if strings.Trim(s.bindHost, "[]") == "::1" {
+	trimmed := strings.Trim(s.bindHost, "[]")
+	readyHost := trimmed
+	switch trimmed {
+	case "", "0.0.0.0":
+		readyHost = "127.0.0.1"
+	case "::":
 		readyHost = "::1"
 	}
 	readyURL := (&url.URL{

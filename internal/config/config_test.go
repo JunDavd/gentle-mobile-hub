@@ -46,8 +46,8 @@ func TestLoadFromDefaults(t *testing.T) {
 	if !cfg.IsLoopback() {
 		t.Errorf("IsLoopback() = false for default addr %q, want true", cfg.Addr)
 	}
-	if cfg.ArtifactDir == "" {
-		t.Errorf("ArtifactDir should default to a non-empty temp path")
+	if cfg.ArtifactDir != "" {
+		t.Errorf("ArtifactDir = %q, want empty default so ArtifactStore uses private MkdirTemp", cfg.ArtifactDir)
 	}
 }
 

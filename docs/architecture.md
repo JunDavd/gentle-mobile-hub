@@ -9,7 +9,7 @@
 | Domain core | `internal/domain` | Platform-agnostic types, sentinel errors, and hexagonal port interfaces. |
 | Configuration | `internal/config` | Environment parsing (`LIMRUN_*`) and fail-closed startup validation. |
 | Process boundary | `internal/execx` | Safe subprocess execution via `exec.CommandContext` with bounded output capture. |
-| Device providers & lifecycle | `internal/providers`, `internal/manager` | Android (`emulator`/`adb`), iOS (`xcrun simctl`), and idle TTL reaper. |
+| Device providers & lifecycle | `internal/provider` | Android (`emulator`/`adb`), iOS (`xcrun simctl`), and idle TTL reaper. |
 | UI automation & streaming | `internal/driver`, `internal/stream` | `agent-device` semantic actions and `expo-device-hub` supervised previews. |
 | HTTP & MCP transport | `internal/artifacts`, `internal/server` | Sandboxed binary uploads, Bearer auth middleware, and Go MCP SDK endpoint (`/mcp`). |
 | CLI entrypoint | `cmd/limrun-hub` | Subcommands `serve`, `doctor`, and `version` wiring adapters into ports. |
