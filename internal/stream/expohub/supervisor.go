@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/npmcli"
 )
 
 const (
@@ -58,6 +59,7 @@ type Supervisor struct {
 	publicHost   string
 	port         int
 	binary       string
+	resolver     npmcli.Resolver
 	runner       domain.CommandRunner
 	starter      ProcessStarter
 	httpClient   *http.Client
@@ -111,6 +113,7 @@ func New(opts Options) *Supervisor {
 		publicHost:   strings.TrimSpace(opts.PublicHost),
 		port:         port,
 		binary:       bin,
+		resolver:     npmcli.Host(),
 		runner:       opts.Runner,
 		starter:      starter,
 		httpClient:   httpClient,
@@ -134,7 +137,7 @@ func (s *Supervisor) EnsureRunning(ctx context.Context) (string, string, error) 
 	}
 	s.stateMu.Unlock()
 
-	binPath, err := s.lookPath()
+	cmd, err := s.resolver.Resolve(s.binary, defaultBinary, s.lookPath)
 	if err != nil {
 		return "", "", err
 	}
@@ -144,7 +147,7 @@ func (s *Supervisor) EnsureRunning(ctx context.Context) (string, string, error) 
 		"--port", strconv.Itoa(s.port),
 		"--require-token",
 	}
-	proc, err := s.starter(ctx, binPath, args...)
+	proc, err := s.starter(ctx, cmd.Path, cmd.Args(args)...)
 	if err != nil {
 		return "", "", fmt.Errorf("start expo-device-hub: %w", err)
 	}
@@ -258,19 +261,23 @@ func (s *Supervisor) Stop(ctx context.Context) error {
 
 // Doctor checks whether `expo-device-hub` is available on PATH.
 func (s *Supervisor) Doctor(_ context.Context) domain.DoctorCheck {
-	path, err := s.lookPath()
+	cmd, err := s.resolver.Resolve(s.binary, defaultBinary, s.lookPath)
 	if err != nil {
+		detail := "expo-device-hub not found on PATH; install with: npm install -g expo-device-hub"
+		if s.resolver.Windows {
+			detail = fmt.Sprintf("%v; install with: npm install -g expo-device-hub", err)
+		}
 		return domain.DoctorCheck{
 			Name:     "expo-device-hub",
 			OK:       false,
-			Detail:   "expo-device-hub not found on PATH; install with: npm install -g expo-device-hub",
+			Detail:   detail,
 			Required: true,
 		}
 	}
 	return domain.DoctorCheck{
 		Name:     "expo-device-hub",
 		OK:       true,
-		Detail:   path,
+		Detail:   cmd.Path,
 		Required: true,
 	}
 }
@@ -359,13 +366,13 @@ func (s *Supervisor) effectivePublicHost() string {
 	}
 }
 
-func (s *Supervisor) lookPath() (string, error) {
+func (s *Supervisor) lookPath(name string) (string, error) {
 	if s.runner != nil {
-		return s.runner.LookPath(s.binary)
+		return s.runner.LookPath(name)
 	}
-	path, err := exec.LookPath(s.binary)
+	path, err := exec.LookPath(name)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s: %w", domain.ErrToolUnavailable, s.binary, err)
+		return "", fmt.Errorf("%w: %s: %w", domain.ErrToolUnavailable, name, err)
 	}
 	return path, nil
 }

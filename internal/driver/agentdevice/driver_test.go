@@ -287,3 +287,40 @@ func TestDriverDoctor(t *testing.T) {
 		t.Fatalf("Doctor() = %+v, want OK=false Name=agent-device", check)
 	}
 }
+
+func TestDriverNpmShim(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "AppData", "Roaming", "npm")
+	pkg := filepath.Join(root, "node_modules", "agent-device")
+	if err := os.MkdirAll(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(pkg, "cli.js")
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"bin":{"agent-device":"./cli.js"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	r := &fakeRunner{lookPath: map[string]string{"agent-device": filepath.Join(root, "agent-device.CMD")}}
+	d := New(r, Options{})
+	d.resolver.Windows = true
+	req := domain.ActionRequest{Platform: domain.PlatformAndroid, DeviceID: "emu", Action: domain.ActionFill, Target: "input", Text: `a & "b" | %PATH%`}
+	if d.Doctor(t.Context()).OK {
+		t.Error("Doctor reported ready without Node")
+	}
+	if _, err := d.Execute(t.Context(), req); !errors.Is(err, domain.ErrToolUnavailable) || len(r.calls) != 0 {
+		t.Errorf("missing Node: err=%v calls=%q", err, r.calls)
+	}
+	node := filepath.Join(root, "Node JS", "node.exe")
+	r.lookPath["node.exe"] = node
+	if !d.Doctor(t.Context()).OK {
+		t.Error("Doctor rejected valid npm installation")
+	}
+	if _, err := d.Execute(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{node, entry, "fill", "--platform", "android", "--device", "emu", "input", req.Text}}
+	if !reflect.DeepEqual(r.calls, want) {
+		t.Fatalf("calls=%q want %q", r.calls, want)
+	}
+}

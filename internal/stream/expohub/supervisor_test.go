@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -283,5 +285,48 @@ func TestSupervisorDoctor(t *testing.T) {
 	check = missingSup.Doctor(context.Background())
 	if check.OK || check.Name != "expo-device-hub" {
 		t.Fatalf("Doctor() = %+v, want OK=false Name=expo-device-hub", check)
+	}
+}
+
+func TestSupervisorNpmShim(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tool chain", "node_modules")
+	pkg := filepath.Join(root, "expo-device-hub")
+	if err := os.MkdirAll(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(pkg, "start.mjs")
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"bin":"start.mjs"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	node := filepath.Join(root, "node.exe")
+	r := &fakeRunner{lookPath: map[string]string{
+		"expo-device-hub": filepath.Join(root, ".bin", "expo-device-hub.cmd"),
+		"node.exe":        node,
+	}}
+	var calls [][]string
+	stop := errors.New("stop after capturing argv")
+	s := New(Options{Runner: r, Starter: func(_ context.Context, name string, args ...string) (Process, error) {
+		calls = append(calls, append([]string{name}, args...))
+		return nil, stop
+	}})
+	s.resolver.Windows = true
+	if s.Doctor(t.Context()).OK {
+		t.Error("Doctor reported ready without an entrypoint")
+	}
+	if _, _, err := s.EnsureRunning(t.Context()); !errors.Is(err, domain.ErrToolUnavailable) || len(calls) != 0 {
+		t.Errorf("missing entrypoint: err=%v calls=%q", err, calls)
+	}
+	if err := os.WriteFile(entry, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Doctor(t.Context()).OK {
+		t.Error("Doctor rejected valid npm installation")
+	}
+	if _, _, err := s.EnsureRunning(t.Context()); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	want := [][]string{{node, entry, "--host", "127.0.0.1", "--port", "3400", "--require-token"}}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls=%q want %q", calls, want)
 	}
 }
