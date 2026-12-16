@@ -1,0 +1,59 @@
+---
+name: limrun-hub
+description: "Trigger: remote iOS simulator, remote Android emulator, limrun-hub, mobile app preview, device_boot, device_act. Operate remote iOS and Android devices via limrun-hub MCP and open live previews in Gentle Shell GPUI."
+license: MIT
+metadata:
+  author: limrun-hub
+  version: "0.1"
+---
+
+## When to Use
+
+Use this skill when building, installing, inspecting, or testing an iOS or Android app on a remote (or local) `limrun-hub` MCP server from Gentle Shell.
+
+## Hard Rules
+
+- **Never hardcode or print tokens**: always read `LIMRUN_TOKEN` from the environment or MCP configuration; never echo raw Bearer tokens in terminal output, code, or chat replies.
+- **Prefer semantic snapshots over blind coordinates**: run `device_act` with `action: "snapshot"` first to inspect the UI tree and element references, then use `press` or `fill` against those targets. Reserve `screenshot` for visual verification.
+- **Upload remote binaries via `/v1/artifacts`**: when `limrun-hub` runs on another machine (for example a remote Mac over Tailscale), upload `.apk`, `.ipa`, or `.zip` builds to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `limrun-hub` host.
+- **Always shut down devices when finished**: call `device_shutdown` at the end of a test run so simulators and emulators do not stay warm until `LIMRUN_IDLE_TTL` expires.
+
+## Standard Workflow
+
+1. **Discover devices**: call `device_list` (optional `platform`: `"android"` or `"ios"`) to get available device IDs, names, and current states.
+2. **Boot device & get stream URL**: call `device_boot` with `platform` and `device` (AVD name, emulator serial, simulator UDID, or simulator name). Capture `device.id` and `previewUrl`.
+3. **Open live preview in Gentle Shell GPUI**: if `previewUrl` is returned, open it in Gentle Shell's integrated browser so the developer can watch and interact live:
+   ```bash
+   gentle-open "<previewUrl>"
+   ```
+4. **Stage and install the app binary** (skip if already installed):
+   - Upload the build from the client machine:
+     ```bash
+     curl -fsS -X POST "$LIMRUN_URL/v1/artifacts" \
+       -H "Authorization: Bearer $LIMRUN_TOKEN" \
+       -F "file=@./path/to/app.apk"
+     ```
+     (Or raw upload with `-H "X-Filename: app.apk" --data-binary @./path/to/app.apk`.)
+   - Call `device_install` with `platform`, `deviceId`, and the returned `artifactId`.
+5. **Drive and inspect the UI (`device_act` loop)**:
+   - Launch the app: `action: "open"`, `packageId: "<bundle-or-package-id>"`.
+   - Inspect elements: `action: "snapshot"`.
+   - Interact: `action: "press"` (`target`) or `action: "fill"` (`target`, `text`).
+   - Verify visually or debug crashes: `action: "screenshot"` or `action: "logs"`.
+6. **Clean up**: call `device_shutdown` with `platform` and `deviceId`. Delete staged artifacts via `DELETE /v1/artifacts/{id}` if no longer needed.
+
+## MCP Tools Reference
+
+| Tool | Required Inputs | Key Outputs |
+|---|---|---|
+| `device_list` | _(none; optional `platform`)_ | `devices[]` (`id`, `name`, `platform`, `state`, `osVersion`) |
+| `device_boot` | `platform`, `device` | `device`, `previewUrl`, `streamPort` |
+| `device_install` | `platform`, `deviceId`, (`artifactId` or `artifactPath`) | `installed`, `platform`, `deviceId`, `artifactId` |
+| `device_act` | `platform`, `deviceId`, `action` (`snapshot`\|`press`\|`fill`\|`open`\|`screenshot`\|`logs`) | Text output (plus PNG image for `screenshot`) |
+| `device_shutdown` | `platform`, `deviceId` | `shutdown`, `platform`, `deviceId` |
+
+## Troubleshooting
+
+- **HTTP 401 on `/mcp` or `/v1/artifacts`**: verify the client's `Authorization: Bearer <token>` header matches `LIMRUN_TOKEN` on the host.
+- **iOS unsupported error**: iOS Simulators require `limrun-hub` running on a macOS host with full Xcode (`xcrun simctl`).
+- **Missing host tools**: run `limrun-hub doctor` on the emulator host to verify `adb`, `emulator`, `xcrun simctl`, `agent-device`, and `expo-device-hub`.
