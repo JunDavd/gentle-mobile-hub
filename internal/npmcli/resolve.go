@@ -3,8 +3,10 @@ package npmcli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -34,7 +36,13 @@ func (c Command) Args(args []string) []string {
 func (r Resolver) Resolve(binary, tool string, lookPath func(string) (string, error)) (Command, error) {
 	path, err := lookPath(binary)
 	if err != nil {
-		return Command{}, err
+		if !r.Windows || binary != tool || !errors.Is(err, exec.ErrNotFound) {
+			return Command{}, err
+		}
+		path = gpuiShim(tool)
+		if path == "" {
+			return Command{}, err
+		}
 	}
 	if !r.Windows || !strings.EqualFold(filepath.Ext(path), ".cmd") {
 		return Command{Path: path}, nil
