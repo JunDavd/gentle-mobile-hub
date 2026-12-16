@@ -261,6 +261,9 @@ func TestProviderDarwinInstallShutdownDoctor(t *testing.T) {
 		lookPath: map[string]string{"xcrun": "/usr/bin/xcrun"},
 		handlers: []func(string, []string) (domain.CommandResult, error, bool){
 			func(name string, args []string) (domain.CommandResult, error, bool) {
+				if name == "/usr/bin/plutil" && args[len(args)-1] == "/tmp/App.app/Info.plist" {
+					return domain.CommandResult{Stdout: "iPhoneSimulator"}, nil, true
+				}
 				if name == "xcrun" && strings.Join(args, " ") == "simctl install UDID-1 /tmp/App.app" {
 					return domain.CommandResult{}, nil, true
 				}

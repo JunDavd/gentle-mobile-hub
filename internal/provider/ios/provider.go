@@ -147,11 +147,7 @@ func (p *Provider) Install(ctx context.Context, deviceID string, artifactPath st
 		return err
 	}
 
-	res, err := p.runner.Run(ctx, "xcrun", "simctl", "install", deviceID, artifactPath)
-	if err != nil {
-		return fmt.Errorf("xcrun simctl install on %q: %w (stderr: %s)", deviceID, err, strings.TrimSpace(res.Stderr))
-	}
-	return nil
+	return p.installBundle(ctx, deviceID, artifactPath)
 }
 
 // Shutdown stops an iOS Simulator via `xcrun simctl shutdown`.

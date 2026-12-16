@@ -301,6 +301,8 @@ func formatToolError(err error) error {
 		return errors.New("unauthorized")
 	case errors.Is(err, domain.ErrArtifactTooLarge):
 		return errors.New("artifact exceeds maximum allowed size")
+	case errors.Is(err, domain.ErrSimulatorBundle):
+		return domain.ErrSimulatorBundle
 	case errors.Is(err, domain.ErrUnsupportedArtifact):
 		return errors.New("unsupported artifact file extension (allowed: .apk, .ipa, .zip)")
 	case errors.Is(err, domain.ErrToolUnavailable):

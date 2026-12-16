@@ -10,5 +10,6 @@ var (
 	ErrUnauthorized        = errors.New("unauthorized")
 	ErrToolUnavailable     = errors.New("required external tool unavailable")
 	ErrArtifactTooLarge    = errors.New("artifact exceeds maximum allowed size")
+	ErrSimulatorBundle     = errors.New("expected an iOS Simulator .app or a ZIP containing one simulator .app")
 	ErrUnsupportedArtifact = errors.New("unsupported artifact file extension")
 )
