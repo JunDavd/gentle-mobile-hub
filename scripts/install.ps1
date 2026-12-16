@@ -19,6 +19,7 @@ param(
 
 # Everything runs in a child scope: under `irm | iex` the script shares the caller's scope,
 # and preferences or variables set here must not leak into the user's session.
+# (Only the TLS 1.2 flag below is process-wide; it is additive.)
 & {
     param([string]$Version, [string]$InstallDir, [bool]$AddToPath)
 

@@ -8,9 +8,9 @@ on:
 permissions:
   contents: write
 
-# Serialize releases so two tags never race on the release or the tap.
+# One run per tag: re-runs of the same tag queue, different tags never cancel each other.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -47,13 +47,14 @@ jobs:
       - name: Build release assets
         run: make release-assets VERSION="$GITHUB_REF_NAME"
 
-      # Idempotent: a re-run after a later failure uploads over the existing release.
+      # Published assets are immutable: a re-run (for example after a failed tap update)
+      # skips publishing instead of replacing binaries users may already have verified.
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/release/* --clobber
+            echo "Release $GITHUB_REF_NAME already exists; leaving its assets unchanged"
           else
             gh release create "$GITHUB_REF_NAME" dist/release/* --generate-notes --verify-tag
           fi
