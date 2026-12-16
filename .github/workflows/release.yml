@@ -8,9 +8,9 @@ on:
 permissions:
   contents: write
 
-# One run per tag: re-runs of the same tag queue, different tags never cancel each other.
+# Serialize releases so two tags never race on the release or the tap; push one tag at a time.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
