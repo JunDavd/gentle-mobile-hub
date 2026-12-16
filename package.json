@@ -1,0 +1,44 @@
+{
+  "name": "gentle-mobile-hub",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Remote iOS Simulators and Android Emulators for Gentle Shell: skills plus a /mobile extension that connects to a gentle-mobile-hub server on a rented Mac or any emulator host.",
+  "keywords": [
+    "pi-package",
+    "gentle-shell",
+    "ios-simulator",
+    "android-emulator",
+    "mcp"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JunDavd/gentle-mobile-hub.git"
+  },
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"extensions/mobile/test/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "extensions/mobile/*.ts",
+    "skills",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "skills": [
+      "./skills"
+    ],
+    "extensions": [
+      "./extensions/mobile/index.ts"
+    ]
+  }
+}

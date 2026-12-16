@@ -15,6 +15,7 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
 
 - **Never hardcode or print tokens**: use the same `GENTLE_MOBILE_TOKEN` in the server and client environments; configure Gentle Shell with `--bearer-token-env-var GENTLE_MOBILE_TOKEN`; never echo raw Bearer tokens in terminal output, code, or chat replies.
 - **Prefer semantic snapshots over blind coordinates**: run `device_act` with `action: "snapshot"` first to inspect the UI tree and element references, then use `press` or `fill` against those targets. Reserve `screenshot` for visual verification.
+- **Prefer the package tool for uploads**: when the gentle-mobile-hub package is installed (the `mobile_upload_artifact` tool exists), upload with `mobile_upload_artifact` so the token never appears in a command. The user can also run `/mobile run <app.apk> [<app-simulator.zip>]`, which uploads and asks you to preview. Use curl only as a fallback.
 - **Upload remote binaries via `/v1/artifacts`**: when `gentle-mobile-hub` runs on another machine (for example a remote Mac over Tailscale), upload an Android `.apk` or a ZIP containing exactly one iOS Simulator `.app` (never a physical-device `.ipa`) to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `gentle-mobile-hub` host.
 - **Always shut down devices when finished**: call `device_shutdown` at the end of a test run so simulators and emulators do not stay warm until `GENTLE_MOBILE_IDLE_TTL` expires.
 
@@ -27,7 +28,8 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
    gentle-open "<previewUrl>"
    ```
 4. **Stage and install the app binary** (skip if already installed):
-   - Upload the build from the client machine:
+   - Preferred: call `mobile_upload_artifact` with the local path and use the returned `id`.
+   - Fallback without the package: upload the build from the client machine:
      ```bash
      curl -fsS -X POST "$GENTLE_MOBILE_URL/v1/artifacts" \
        -H "Authorization: Bearer $GENTLE_MOBILE_TOKEN" \
