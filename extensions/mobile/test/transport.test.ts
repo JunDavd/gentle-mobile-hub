@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkTransport, parseDefaultGateway, isWsl } from "../transport.ts";
+import { checkTransport, parseDefaultGateway, isWsl, trustedWslGateway } from "../transport.ts";
 
 const ROUTE = [
 	"Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT",
@@ -64,4 +64,14 @@ test("other http hosts are rejected with guidance and without leaking anything",
 	}
 	// a WSL gateway only counts for its exact address
 	assert.equal(checkTransport("http://172.22.16.2:8787", wsl).ok, false);
+});
+
+test("the WSL gateway is trusted only in NAT mode (mirrored mode routes to the LAN router)", () => {
+	assert.equal(trustedWslGateway("172.22.16.1", "nat\n"), "172.22.16.1");
+	assert.equal(trustedWslGateway("192.168.1.1", "mirrored\n"), undefined);
+	assert.equal(trustedWslGateway("192.168.1.1", "virtioproxy"), undefined);
+	// without wslinfo, only the 172.16.0.0/12 range WSL NAT uses is trusted
+	assert.equal(trustedWslGateway("172.22.16.1", undefined), "172.22.16.1");
+	assert.equal(trustedWslGateway("192.168.1.1", undefined), undefined);
+	assert.equal(trustedWslGateway(undefined, "nat"), undefined);
 });

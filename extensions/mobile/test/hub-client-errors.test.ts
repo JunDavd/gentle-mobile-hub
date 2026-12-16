@@ -26,6 +26,12 @@ before(async () => {
 			} else if (mode === "no-id") {
 				res.writeHead(201, { "content-type": "application/json" });
 				res.end(JSON.stringify({ filename: "x.apk", sizeBytes: 1 }));
+			} else if (mode === "413-text") {
+				res.writeHead(413, { "content-type": "text/plain" });
+				res.end("request entity too large");
+			} else if (mode === "degraded") {
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end(JSON.stringify({ status: "degraded", version: "1" }));
 			} else if (mode === "slow") {
 				setTimeout(() => {
 					res.writeHead(201);
@@ -102,4 +108,19 @@ test("resolveUploadPath keeps agent uploads inside the working directory", () =>
 	assert.throws(() => resolveUploadPath(root, "../x.apk"), /outside the working directory|not found/i);
 	assert.throws(() => resolveUploadPath(root, "build/link.zip"), /outside the working directory/i);
 	assert.throws(() => resolveUploadPath(root, "build/missing.apk"), /not found/i);
+	mkdirSync(join(root, "..builds"));
+	writeFileSync(join(root, "..builds", "app.apk"), "x");
+	assert.equal(resolveUploadPath(root, "..builds/app.apk"), join(root, "..builds", "app.apk"));
+});
+
+test("a hub error with a non-JSON body keeps its HTTP status", async () => {
+	mode = "413-text";
+	await assert.rejects(uploadArtifact(base, "tok", tmpFile("a.apk")), (e: Error) => /Upload failed with HTTP 413/.test(e.message) && !/not a gentle-mobile-hub/.test(e.message));
+});
+
+test("a hub reporting a non-ok status is not called a foreign service", async () => {
+	mode = "degraded";
+	const h = await checkHealth(base);
+	assert.equal(h.ok, false);
+	assert.match(h.error ?? "", /reported status "degraded"/);
 });

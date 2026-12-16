@@ -65,7 +65,8 @@ export async function checkHealth(base: string, timeoutMs = 5000): Promise<Healt
 	if (!res.ok) return { ok: false, error: `GET /healthz returned HTTP ${res.status}` };
 	try {
 		const body = await readJson<{ status?: string; version?: string }>(res, base, "/healthz");
-		if (body.status !== "ok") throw protocolError(base, "/healthz", res.status);
+		if (typeof body.status !== "string") throw protocolError(base, "/healthz", res.status);
+		if (body.status !== "ok") return { ok: false, error: `The hub answered but reported status "${body.status}"` };
 		return { ok: true, version: body.version };
 	} catch (err) {
 		return { ok: false, error: (err as Error).message };
@@ -149,7 +150,9 @@ export async function uploadArtifact(base: string, token: string | undefined, pa
 		try {
 			detail = ((await res.json()) as { error?: string }).error ?? "";
 		} catch {
-			throw protocolError(base, "/v1/artifacts", res.status);
+			// A hub answers 201; any other success with a non-JSON body is some other service.
+			if (res.ok) throw protocolError(base, "/v1/artifacts", res.status);
+			// Errors (413 from a size limit, 502 from a proxy) keep their status as the best signal.
 		}
 		throw new Error(`Upload failed with HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
 	}

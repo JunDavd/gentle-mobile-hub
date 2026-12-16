@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- The extension refuses plain `http://` hub URLs that would send the token in clear text. `https://`, loopback, the WSL gateway and Tailscale addresses (`*.ts.net`, `100.64.0.0/10`) are accepted.
+- The extension refuses plain `http://` hub URLs that would send the token in clear text. `https://`, loopback, the WSL gateway (NAT mode only) and Tailscale addresses (`*.ts.net`, `100.64.0.0/10`) are accepted.
 - `mobile_upload_artifact` only uploads files under the working directory, can be cancelled, and sends ASCII-safe file names.
-- `/mobile run` reports builds already staged when a later upload fails, and queues its request when the agent is busy.
+- `/mobile run` reports builds already staged when a later upload fails. If the agent starts a turn while builds upload, the preview request is queued as a follow-up.
 - Clearer errors: a host that answers but is not a hub is no longer reported as unreachable. A missing artifact id is rejected, and errors saving the setup are reported.
 
 ## 0.2.0 (unreleased)

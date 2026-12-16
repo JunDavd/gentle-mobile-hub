@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 
@@ -29,11 +30,36 @@ export function isWsl(env: Record<string, string | undefined>, procVersion: stri
 	return Boolean(env.WSL_DISTRO_NAME) || /microsoft/i.test(procVersion);
 }
 
-/** Reads the WSL gateway of this machine; undefined outside WSL or when unreadable. */
+function inPrivate172(host: string): boolean {
+	if (!isIPv4(host)) return false;
+	const [a, b] = host.split(".").map(Number);
+	return a === 172 && b >= 16 && b <= 31; // 172.16.0.0/12, the range WSL NAT uses
+}
+
+/**
+ * The default gateway is the Windows host only in WSL's NAT mode. In mirrored mode it is
+ * the LAN router, so it must not be trusted. Without wslinfo, only 172.16.0.0/12 counts.
+ */
+export function trustedWslGateway(gateway: string | undefined, networkingMode: string | undefined): string | undefined {
+	if (!gateway) return undefined;
+	if (networkingMode !== undefined) return networkingMode.trim() === "nat" ? gateway : undefined;
+	return inPrivate172(gateway) ? gateway : undefined;
+}
+
+function wslNetworkingMode(): string | undefined {
+	try {
+		return execFileSync("wslinfo", ["--networking-mode"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
+	} catch {
+		return undefined;
+	}
+}
+
+/** Reads the WSL gateway of this machine; undefined outside WSL, in mirrored mode or when unreadable. */
 export function systemNetContext(env: Record<string, string | undefined> = process.env): NetContext {
 	try {
 		if (!isWsl(env, readFileSync("/proc/version", "utf8"))) return { gateway: undefined };
-		return { gateway: parseDefaultGateway(readFileSync("/proc/net/route", "utf8")) };
+		const gateway = parseDefaultGateway(readFileSync("/proc/net/route", "utf8"));
+		return { gateway: trustedWslGateway(gateway, wslNetworkingMode()) };
 	} catch {
 		return { gateway: undefined };
 	}

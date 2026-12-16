@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { extname, isAbsolute, relative, resolve } from "node:path";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export type Platform = "android" | "ios";
 
@@ -50,11 +50,12 @@ export function resolveUploadPath(cwd: string, path: string): string {
 	let real: string;
 	try {
 		real = realpathSync(resolve(root, path));
-	} catch {
-		throw new Error(`${path}: file not found`);
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException).code;
+		throw new Error(code === "ENOENT" ? `${path}: file not found` : `${path}: cannot be read (${code ?? "error"})`);
 	}
 	const rel = relative(root, real);
-	if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+	if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
 		throw new Error(`${path}: outside the working directory; mobile_upload_artifact only uploads files under ${root}. Ask the user to run /mobile run with that path instead.`);
 	}
 	return real;
