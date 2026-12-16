@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { checkTransport, systemNetContext, type NetContext } from "./transport.ts";
 
 export type Env = Record<string, string | undefined>;
 
@@ -52,12 +53,20 @@ export function clientConfigPath(env: Env, home: string): string {
 	return join(base, "gentle-mobile-hub", "client.json");
 }
 
+/** Validates the URL and refuses transports that would expose the token. */
+export function validateHubUrl(raw: string, net: NetContext): string {
+	const url = normalizeHubUrl(raw);
+	const check = checkTransport(url, net);
+	if (!check.ok) throw new Error(check.reason);
+	return url;
+}
+
 /** Resolves the hub URL: GENTLE_MOBILE_URL, then client.json, then none. Never throws. */
-export function resolveHubUrl(env: Env, home: string): ResolvedUrl {
+export function resolveHubUrl(env: Env, home: string, net: NetContext = systemNetContext(env)): ResolvedUrl {
 	const fromEnv = env[URL_ENV];
 	if (fromEnv && fromEnv.trim() !== "") {
 		try {
-			return { url: normalizeHubUrl(fromEnv), source: "env" };
+			return { url: validateHubUrl(fromEnv, net), source: "env" };
 		} catch (err) {
 			return { url: undefined, source: "env", error: `${URL_ENV}: ${(err as Error).message}` };
 		}
@@ -71,15 +80,15 @@ export function resolveHubUrl(env: Env, home: string): ResolvedUrl {
 		if (typeof data.url !== "string") {
 			return { url: undefined, source: "file", error: `${path}: missing "url"` };
 		}
-		return { url: normalizeHubUrl(data.url), source: "file" };
+		return { url: validateHubUrl(data.url, net), source: "file" };
 	} catch (err) {
 		return { url: undefined, source: "file", error: `${path}: ${(err as Error).message}` };
 	}
 }
 
 /** Saves only the URL to client.json (dir 0700, file 0600). Returns the file path. */
-export function saveClientConfig(rawUrl: string, env: Env, home: string): string {
-	const url = normalizeHubUrl(rawUrl);
+export function saveClientConfig(rawUrl: string, env: Env, home: string, net: NetContext = systemNetContext(env)): string {
+	const url = validateHubUrl(rawUrl, net);
 	const path = clientConfigPath(env, home);
 	const dir = dirname(path);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });

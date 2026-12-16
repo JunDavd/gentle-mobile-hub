@@ -3,7 +3,8 @@ import { Type } from "typebox";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
-import { planRun } from "./artifacts.ts";
+import { planRun, resolveUploadPath } from "./artifacts.ts";
+import { parseMobileArgs, splitArgs } from "./commands.ts";
 import {
 	MCP_SERVER_NAME,
 	TOKEN_ENV,
@@ -14,7 +15,7 @@ import {
 	saveClientConfig,
 	normalizeHubUrl,
 } from "./config.ts";
-import { checkHealth, listTools, uploadArtifact, type UploadResult } from "./hub-client.ts";
+import { checkHealth, listTools, uploadArtifact, uploadEach } from "./hub-client.ts";
 
 const SUBCOMMANDS = [
 	{ value: "setup", label: "setup", description: "Save the hub URL, check health and Tailscale, register MCP" },
@@ -38,12 +39,6 @@ function tailscaleState(): Promise<string> {
 
 function resolveFile(cwd: string, path: string): string {
 	return isAbsolute(path) ? path : resolve(cwd, path);
-}
-
-function splitArgs(args: string): string[] {
-	const out: string[] = [];
-	for (const m of args.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) out.push(m[1] ?? m[2] ?? m[3]);
-	return out;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -84,13 +79,15 @@ export default function (pi: ExtensionAPI) {
 			if (!raw.trim()) return ctx.ui.notify("Setup cancelled.", "info");
 		}
 		let url: string;
+		let path: string;
 		try {
+			// Validates the URL and the transport policy, then saves only the URL.
+			path = saveClientConfig(raw, process.env, homedir());
 			url = normalizeHubUrl(raw);
 		} catch (err) {
-			return ctx.ui.notify((err as Error).message, "error");
+			return ctx.ui.notify(`Hub URL not saved: ${(err as Error).message}`, "error");
 		}
 		const [health, ts] = await Promise.all([checkHealth(url), tailscaleState()]);
-		const path = saveClientConfig(url, process.env, homedir());
 		const lines = [`Saved ${url} to ${path}`, health.ok ? `Hub healthy (version ${health.version ?? "unknown"})` : `Hub check failed: ${health.error}`, ts];
 		if (process.env.GENTLE_MOBILE_URL) lines.push("Note: GENTLE_MOBILE_URL is set and overrides the saved URL.");
 		if (hasToken(process.env)) {
@@ -129,25 +126,22 @@ export default function (pi: ExtensionAPI) {
 			return ctx.ui.notify((err as Error).message, "error");
 		}
 		if (!ctx.isIdle()) return ctx.ui.notify("The agent is busy; run /mobile run again when it is idle.", "warning");
-		const uploaded: UploadResult[] = [];
-		for (const item of items) {
-			ctx.ui.setStatus("gentle-mobile-hub", `Uploading ${item.platform} build…`);
-			try {
-				uploaded.push(await uploadArtifact(r.url, process.env[TOKEN_ENV], resolveFile(ctx.cwd, item.path)));
-			} catch (err) {
-				ctx.ui.setStatus("gentle-mobile-hub", undefined);
-				return ctx.ui.notify((err as Error).message, "error");
-			}
-		}
+		ctx.ui.setStatus("gentle-mobile-hub", `Uploading ${items.map((i) => i.platform).join(" and ")} build…`);
+		const { uploaded, failed } = await uploadEach(r.url, process.env[TOKEN_ENV], items.map((i) => resolveFile(ctx.cwd, i.path)));
 		ctx.ui.setStatus("gentle-mobile-hub", undefined);
 		const list = uploaded.map((u) => `- ${u.platform}: artifactId ${u.id} (${u.filename}, ${u.sizeBytes} bytes)`).join("\n");
-		pi.sendUserMessage(
-			[
-				"Use the gentle-mobile-hub skill to preview these staged builds on the remote hub:",
-				list,
-				"For each platform: device_list, boot one device with device_boot, device_install with the artifactId, open the previewUrl privately with gentle-open (never print or log it), launch the app with device_act open, then take a snapshot. Do the platforms in parallel when possible and report what each one shows.",
-			].join("\n"),
-		);
+		if (failed) {
+			const staged = uploaded.length ? `\nAlready staged on the hub:\n${list}` : "";
+			return ctx.ui.notify(`Upload failed for ${failed.path}: ${failed.error}${staged}`, "error");
+		}
+		const message = [
+			"Use the gentle-mobile-hub skill to preview these staged builds on the remote hub:",
+			list,
+			"For each platform: device_list, boot one device with device_boot, device_install with the artifactId, open the previewUrl privately with gentle-open (never print or log it), launch the app with device_act open, then take a snapshot. Do the platforms in parallel when possible and report what each one shows.",
+		].join("\n");
+		// Uploads can take minutes; the agent may have started a turn meanwhile.
+		if (ctx.isIdle()) pi.sendUserMessage(message);
+		else pi.sendUserMessage(message, { deliverAs: "followUp" });
 	}
 
 	pi.registerCommand("mobile", {
@@ -157,16 +151,14 @@ export default function (pi: ExtensionAPI) {
 			return items.length > 0 ? items : null;
 		},
 		handler: async (args, ctx) => {
-			const [sub, ...rest] = args.trim().split(/\s+/);
-			const tail = args.trim().slice(sub.length).trim();
+			const { sub, rest } = parseMobileArgs(args);
 			switch (sub) {
 				case "setup":
-					return setup(tail, ctx);
+					return setup(rest, ctx);
 				case "status":
-				case "":
 					return status(ctx);
 				case "run":
-					return run(rest.length ? tail : "", ctx);
+					return run(rest, ctx);
 				default:
 					ctx.ui.notify("Usage: /mobile setup [url] | /mobile status | /mobile run <app.apk> [<app-simulator.zip>]", "warning");
 			}
@@ -177,7 +169,7 @@ export default function (pi: ExtensionAPI) {
 		name: "mobile_upload_artifact",
 		label: "Upload mobile build",
 		description:
-			"Upload a local Android .apk or a .zip with exactly one iOS Simulator .app to the gentle-mobile-hub server and return its artifactId for device_install. The token is handled internally.",
+			"Upload a local Android .apk or a .zip with exactly one iOS Simulator .app, located under the working directory, to the gentle-mobile-hub server and return its artifactId for device_install. The token is handled internally.",
 		promptSnippet: "Upload a local .apk or iOS Simulator .zip to gentle-mobile-hub and get an artifactId",
 		promptGuidelines: [
 			"Use mobile_upload_artifact instead of curl with GENTLE_MOBILE_TOKEN to stage builds for gentle-mobile-hub device_install.",
@@ -185,10 +177,11 @@ export default function (pi: ExtensionAPI) {
 		parameters: Type.Object({
 			path: Type.String({ description: "Path to the .apk or .zip, absolute or relative to the working directory" }),
 		}),
-		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
 			const r = current();
 			if (!r.url) throw new Error(r.error ?? "No hub configured. Ask the user to run /mobile setup.");
-			const result = await uploadArtifact(r.url, process.env[TOKEN_ENV], resolveFile(ctx.cwd, params.path));
+			const path = resolveUploadPath(ctx.cwd, params.path);
+			const result = await uploadArtifact(r.url, process.env[TOKEN_ENV], path, { signal });
 			return {
 				content: [{ type: "text", text: JSON.stringify(result) }],
 				details: result,
