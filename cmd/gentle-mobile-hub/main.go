@@ -61,14 +61,17 @@ type doctorCheckOutput struct {
 }
 
 type doctorReport struct {
-	Version       string              `json:"version"`
-	OS            string              `json:"os"`
-	Arch          string              `json:"arch"`
-	Ready         bool                `json:"ready"`
-	AndroidUsable bool                `json:"androidUsable"`
-	IOSUsable     bool                `json:"iosUsable"`
-	Checks        []doctorCheckOutput `json:"checks"`
-	Guidance      []string            `json:"guidance,omitempty"`
+	Version        string              `json:"version"`
+	OS             string              `json:"os"`
+	Arch           string              `json:"arch"`
+	Ready          bool                `json:"ready"`
+	AndroidUsable  bool                `json:"androidUsable"`
+	IOSUsable      bool                `json:"iosUsable"`
+	AndroidPreview bool                `json:"androidPreview"`
+	IOSPreview     bool                `json:"iosPreview"`
+	Automation     bool                `json:"automation"`
+	Checks         []doctorCheckOutput `json:"checks"`
+	Guidance       []string            `json:"guidance,omitempty"`
 }
 
 func main() {
@@ -138,7 +141,7 @@ Usage:
 
 Commands:
   serve     Start the MCP Streamable HTTP server and artifact upload API
-  doctor    Verify host prerequisites (Android SDK, Xcode simctl, agent-device, expo-device-hub)
+  doctor    Check base platforms, preview (expo-device-hub; Android also needs ffmpeg), and automation (agent-device)
   version   Print build version and target platform
   help      Show this help message
 
@@ -173,7 +176,15 @@ func runDoctor(
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "Usage: gentle-mobile-hub doctor [flags]\n\nFlags:\n")
+		fmt.Fprint(stderr, `Usage: gentle-mobile-hub doctor [flags]
+
+Exit 0 requires one platform with preview and automation; otherwise exit 1.
+  Android: adb and emulator, plus expo-device-hub and ffmpeg for preview
+  iOS: xcrun simctl, plus expo-device-hub for preview
+  Automation: agent-device on either platform
+
+Flags:
+`)
 		fs.PrintDefaults()
 	}
 
@@ -255,6 +266,22 @@ func buildDoctorReport(goos, goarch string, checks []domain.DoctorCheck) doctorR
 
 	for _, c := range checks {
 		statusByName[c.Name] = c.OK
+	}
+
+	androidUsable := statusByName["adb"] && statusByName["emulator"]
+	iosUsable := statusByName["ios-simctl"]
+	androidPreview := androidUsable && statusByName["expo-device-hub"] && statusByName["ffmpeg"]
+	iosPreview := iosUsable && statusByName["expo-device-hub"]
+	automation := statusByName["agent-device"]
+
+	for _, c := range checks {
+		// The base provider does not require ffmpeg, but Android preview does.
+		if c.Name == "ffmpeg" {
+			c.Required = androidUsable
+			if !c.OK {
+				c.Detail = "ffmpeg not found on PATH (required for Android preview)"
+			}
+		}
 		out = append(out, doctorCheckOutput{
 			Name:     c.Name,
 			Status:   doctorStatusLabel(c),
@@ -264,12 +291,8 @@ func buildDoctorReport(goos, goarch string, checks []domain.DoctorCheck) doctorR
 		})
 	}
 
-	androidUsable := statusByName["adb"] && statusByName["emulator"]
-	iosUsable := statusByName["ios-simctl"]
-	ready := androidUsable || iosUsable
-
 	var guidance []string
-	if !ready {
+	if !androidUsable && !iosUsable {
 		if goos == "darwin" {
 			guidance = append(guidance,
 				"Install Xcode for iOS Simulators, or install Android SDK (platform-tools + emulator) and set ANDROID_HOME.",
@@ -280,7 +303,10 @@ func buildDoctorReport(goos, goarch string, checks []domain.DoctorCheck) doctorR
 			)
 		}
 	}
-	if !statusByName["agent-device"] {
+	if androidUsable && !statusByName["ffmpeg"] {
+		guidance = append(guidance, "Install ffmpeg on PATH for Android preview.")
+	}
+	if !automation {
 		guidance = append(guidance, "Install agent-device for semantic UI actions: npm install -g agent-device")
 	}
 	if !statusByName["expo-device-hub"] {
@@ -288,14 +314,17 @@ func buildDoctorReport(goos, goarch string, checks []domain.DoctorCheck) doctorR
 	}
 
 	return doctorReport{
-		Version:       version,
-		OS:            goos,
-		Arch:          goarch,
-		Ready:         ready,
-		AndroidUsable: androidUsable,
-		IOSUsable:     iosUsable,
-		Checks:        out,
-		Guidance:      guidance,
+		Version:        version,
+		OS:             goos,
+		Arch:           goarch,
+		Ready:          automation && (androidPreview || iosPreview),
+		AndroidPreview: androidPreview,
+		IOSPreview:     iosPreview,
+		Automation:     automation,
+		AndroidUsable:  androidUsable,
+		IOSUsable:      iosUsable,
+		Checks:         out,
+		Guidance:       guidance,
 	}
 }
 
@@ -318,11 +347,15 @@ func writeDoctorText(w io.Writer, rep doctorReport) {
 		fmt.Fprintf(&b, "  %-9s %-16s %s\n", tag, c.Name, c.Detail)
 	}
 
+	fmt.Fprintf(&b, "\nAndroid: base=%t preview=%t\n", rep.AndroidUsable, rep.AndroidPreview)
+	fmt.Fprintf(&b, "iOS: base=%t preview=%t\n", rep.IOSUsable, rep.IOSPreview)
+	fmt.Fprintf(&b, "Automation: %t\n", rep.Automation)
+
 	var platforms []string
-	if rep.AndroidUsable {
+	if rep.AndroidPreview {
 		platforms = append(platforms, "android")
 	}
-	if rep.IOSUsable {
+	if rep.IOSPreview {
 		platforms = append(platforms, "ios")
 	}
 
@@ -330,7 +363,7 @@ func writeDoctorText(w io.Writer, rep doctorReport) {
 	if rep.Ready {
 		fmt.Fprintf(&b, "Status: ready (usable platforms: %s)\n", strings.Join(platforms, ", "))
 	} else {
-		b.WriteString("Status: no usable device platform found\n")
+		b.WriteString("Status: not ready (requires a platform with preview and automation)\n")
 	}
 
 	if len(rep.Guidance) > 0 {

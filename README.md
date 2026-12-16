@@ -14,24 +14,28 @@ Install via Go (Go 1.24+):
 go install github.com/JunDavd/gentle-mobile-hub/cmd/gentle-mobile-hub@latest
 ```
 
-Check host tooling first (`adb`, `emulator`, `xcrun simctl`, `agent-device`, `expo-device-hub`):
+Choose a platform and install its tools on the host:
 
-```bash
-gentle-mobile-hub doctor
-```
+| Platform | Base | Live preview | Automation |
+|---|---|---|---|
+| Android | Android SDK: `adb`, `emulator` | `expo-device-hub` and `ffmpeg` on PATH | `agent-device` |
+| iOS | macOS with Xcode: `xcrun simctl` | `expo-device-hub` | `agent-device` |
 
-Install the optional Node CLIs on the host if `doctor` reports them missing:
+Install the two Node CLIs and check readiness:
 
 ```bash
 npm install -g agent-device expo-device-hub
+gentle-mobile-hub doctor
 ```
 
-Start the hub on your emulator host (use your Tailscale MagicDNS name for `--public-host` so preview URLs are reachable from your workstation):
+Exit `0` means at least one platform has all three capabilities. In `doctor --json`, `androidUsable` and `iosUsable` indicate base tools only. Check `androidPreview`, `iosPreview`, and `automation` before relying on `ready` for your chosen platform.
+
+Generate one random secret in a password manager. Load **the same value** as `GENTLE_MOBILE_TOKEN` on the server and client using your secret manager. Never paste it into commands or configuration. Start the server with its Tailscale MagicDNS name for preview links. The examples listen on all interfaces; restrict ports 8787 and 3400 to trusted peers.
 
 **macOS (Apple Silicon — iOS Simulators + Android Emulators):**
 
 ```bash
-export GENTLE_MOBILE_TOKEN="$(openssl rand -hex 32)"
+: "${GENTLE_MOBILE_TOKEN:?Load the server token first}"
 gentle-mobile-hub serve \
   --addr 0.0.0.0:8787 \
   --public-host mac-mini.tailnet.ts.net
@@ -40,7 +44,7 @@ gentle-mobile-hub serve \
 **Windows (PowerShell — Android Emulators):**
 
 ```powershell
-$env:GENTLE_MOBILE_TOKEN = "replace-with-random-secret"
+if (-not $env:GENTLE_MOBILE_TOKEN) { throw "Load the server token first" }
 .\gentle-mobile-hub-windows-amd64.exe serve `
   --addr 0.0.0.0:8787 `
   --public-host win-dev.tailnet.ts.net
@@ -50,19 +54,21 @@ $env:GENTLE_MOBILE_TOKEN = "replace-with-random-secret"
 
 ### 2. Connect from Gentle Shell (Windows/WSL or Linux)
 
-Register the remote `gentle-mobile-hub` MCP endpoint in Gentle Shell:
+Replace `<HOST>` with the host's private DNS name **before running**. Register the variable name, not its value. Launch Gentle Shell with the client variable exported, including on subsequent launches.
 
 ```bash
-gentle-shell mcp add gentle-mobile-hub \
-  --transport http \
-  --url "http://mac-mini.tailnet.ts.net:8787/mcp" \
-  --header "Authorization: Bearer $GENTLE_MOBILE_TOKEN"
+gentle-shell mcp add gentle-mobile-hub --url http://<HOST>:8787/mcp --bearer-token-env-var GENTLE_MOBILE_TOKEN
 ```
 
-Verify connectivity with `/healthz`:
+Verify authentication from the client. Use the same host as above. Expect five tools in `result.tools`, including `device_boot`. A 401 means the token is missing or mismatched. `GET /healthz` checks liveness only.
 
 ```bash
-curl -fsS http://mac-mini.tailnet.ts.net:8787/healthz
+GENTLE_MOBILE_URL=http://mac-mini.tailnet.ts.net:8787
+printf 'Authorization: Bearer %s\n' "${GENTLE_MOBILE_TOKEN:?Load the client token first}" |
+  curl -fsS "$GENTLE_MOBILE_URL/mcp" -H @- \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
 ### 3. Boot a device and open the live preview in Gentle Shell GPUI
@@ -70,11 +76,8 @@ curl -fsS http://mac-mini.tailnet.ts.net:8787/healthz
 Ask your Gentle Shell agent to list and boot a device (or install the included skill at [`skills/gentle-mobile-hub/SKILL.md`](skills/gentle-mobile-hub/SKILL.md)):
 
 1. Agent calls `device_list` and `device_boot` → receives an authenticated `previewUrl`.
-2. Open the stream inside Gentle Shell GPUI's built-in browser:
-   ```bash
-   gentle-open "http://mac-mini.tailnet.ts.net:3400/?token=..."
-   ```
-3. Upload `.apk`, `.ipa`, or `.zip` builds to `POST /v1/artifacts`, install with `device_install`, and drive the UI semantically with `device_act`.
+2. Open the returned URL privately in GPUI. **Treat it as a secret**: it grants access to a shared Expo dashboard, not just the booted device. Never log or share it.
+3. Upload an Android `.apk` or a ZIP containing exactly one top-level iOS Simulator `.app` (no links or extra top-level files, up to 50,000 entries and 2 GiB expanded) to `POST /v1/artifacts`. An uploaded physical-device `.ipa` cannot be installed on a simulator. Pass the returned `id` as `artifactId` to `device_install`, then drive the UI with `device_act`.
 
 ## Configuration
 
@@ -97,7 +100,7 @@ CLI flags on `gentle-mobile-hub serve` override environment variables.
 | Command | Purpose |
 |---|---|
 | `gentle-mobile-hub serve [flags]` | Start the MCP Streamable HTTP server, artifact API, and idle device reaper. |
-| `gentle-mobile-hub doctor [--json] [--android-home <dir>]` | Check `adb`, `emulator`, `ffmpeg`, `xcrun simctl`, `agent-device`, and `expo-device-hub`. Exits `0` when at least one device platform is usable. |
+| `gentle-mobile-hub doctor [--json] [--android-home <dir>]` | Check `adb`, `emulator`, `ffmpeg`, `xcrun simctl`, `agent-device`, and `expo-device-hub`. Exits `0` only for a platform with base tools, preview and automation; incomplete hosts exit `1`. |
 | `gentle-mobile-hub version` | Print build version and `GOOS/GOARCH`. |
 | `gentle-mobile-hub help` | Print usage information. |
 
