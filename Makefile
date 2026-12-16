@@ -49,6 +49,7 @@ release-assets:
 test-scripts:
 	sh scripts/test/test-install.sh
 	sh scripts/test/test-formula.sh
+	bash scripts/test/test-provision.sh
 
 test-js:
 	npm test

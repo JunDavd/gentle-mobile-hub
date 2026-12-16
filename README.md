@@ -202,6 +202,7 @@ make race
 
 ## Further Reading
 
+- [Running the hub on an EC2 Mac](docs/ec2-mac.md) — costs, quota, provisioning script and session checklist for iOS without owning a Mac.
 - [Architecture & Security Design](docs/architecture.md) — hexagonal ports, Tailscale sequence flow, and v0.2 roadmap.
 - [Gentle Shell Agent Skill](skills/gentle-mobile-hub/SKILL.md) — operational instructions for AI agents controlling remote devices.
 
