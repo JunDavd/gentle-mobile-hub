@@ -56,11 +56,11 @@ test("resolveHubUrl prefers env over client.json over none", () => {
 	assert.deepEqual(resolveHubUrl(env, "/nowhere"), { url: undefined, source: "none" });
 
 	mkdirSync(join(dir, "gentle-mobile-hub"), { recursive: true });
-	writeFileSync(join(dir, "gentle-mobile-hub", "client.json"), JSON.stringify({ url: "http://file-host:8787/" }));
-	assert.deepEqual(resolveHubUrl(env, "/nowhere"), { url: "http://file-host:8787", source: "file" });
+	writeFileSync(join(dir, "gentle-mobile-hub", "client.json"), JSON.stringify({ url: "http://file-host.tailnet.ts.net:8787/" }));
+	assert.deepEqual(resolveHubUrl(env, "/nowhere"), { url: "http://file-host.tailnet.ts.net:8787", source: "file" });
 
-	env.GENTLE_MOBILE_URL = "http://env-host:8787";
-	assert.deepEqual(resolveHubUrl(env, "/nowhere"), { url: "http://env-host:8787", source: "env" });
+	env.GENTLE_MOBILE_URL = "http://env-host.tailnet.ts.net:8787";
+	assert.deepEqual(resolveHubUrl(env, "/nowhere"), { url: "http://env-host.tailnet.ts.net:8787", source: "env" });
 });
 
 test("resolveHubUrl reports an invalid source instead of throwing", () => {
@@ -81,10 +81,10 @@ test("resolveHubUrl reports an invalid source instead of throwing", () => {
 test("saveClientConfig writes only the url with private permissions", { skip: process.platform === "win32" }, () => {
 	const dir = mkdtempSync(join(tmpdir(), "gmh-cfg-"));
 	const env = { XDG_CONFIG_HOME: dir, GENTLE_MOBILE_TOKEN: "tok-should-not-be-saved" };
-	const path = saveClientConfig("http://host:8787/", env, "/nowhere");
+	const path = saveClientConfig("http://host.tailnet.ts.net:8787/", env, "/nowhere");
 	assert.equal(path, join(dir, "gentle-mobile-hub", "client.json"));
 	const raw = readFileSync(path, "utf8");
-	assert.deepEqual(JSON.parse(raw), { url: "http://host:8787" });
+	assert.deepEqual(JSON.parse(raw), { url: "http://host.tailnet.ts.net:8787" });
 	assert.ok(!raw.includes("tok-should-not-be-saved"));
 	assert.equal(statSync(path).mode & 0o777, 0o600);
 	assert.equal(statSync(join(dir, "gentle-mobile-hub")).mode & 0o777, 0o700);
@@ -108,4 +108,19 @@ test("mcpServerConfig keeps the token as a literal env reference", () => {
 	assert.equal(cfg.url, "http://host:8787/mcp");
 	assert.equal(cfg.headers.Authorization, "Bearer ${GENTLE_MOBILE_TOKEN}");
 	assert.ok(cfg.description.length > 0);
+});
+
+test("resolveHubUrl refuses a plain-http URL that would send the token in clear", () => {
+	const r = resolveHubUrl({ GENTLE_MOBILE_URL: "http://192.168.1.50:8787" }, "/nowhere", { gateway: undefined });
+	assert.equal(r.url, undefined);
+	assert.equal(r.source, "env");
+	assert.match(r.error ?? "", /clear/i);
+	const ok = resolveHubUrl({ GENTLE_MOBILE_URL: "http://172.22.16.1:8787" }, "/nowhere", { gateway: "172.22.16.1" });
+	assert.equal(ok.url, "http://172.22.16.1:8787");
+});
+
+test("saveClientConfig refuses a plain-http URL that would send the token in clear", () => {
+	const dir = mkdtempSync(join(tmpdir(), "gmh-cfg-"));
+	assert.throws(() => saveClientConfig("http://hub.example.com:8787", { XDG_CONFIG_HOME: dir }, "/nowhere", { gateway: undefined }), /clear/i);
+	assert.throws(() => statSync(join(dir, "gentle-mobile-hub", "client.json")));
 });

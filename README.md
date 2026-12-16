@@ -29,6 +29,22 @@ The package registers the hub as an MCP server automatically when `GENTLE_MOBILE
 
 The agent also gets a `mobile_upload_artifact` tool, so it can stage builds without ever handling the token.
 
+#### Which hub URLs are accepted
+
+The token travels as a `Bearer` header, so the extension accepts plain `http://` only where that header never crosses a network in clear text:
+
+| URL | Accepted | Why |
+|---|---|---|
+| `https://...` | Always | TLS encrypts it |
+| `http://` to `localhost` / `127.x` / `[::1]` | Yes | Never leaves the machine |
+| `http://` to the WSL gateway (for example `http://172.22.16.1:8787`, detected automatically in WSL's default NAT mode) | Yes | A hub on the Windows side of the same PC; traffic never leaves it. In mirrored mode the gateway is your router, so use `http://127.0.0.1:8787` instead |
+| `http://` to `*.ts.net`, `100.64.0.0/10` or `fd7a:115c:a1e0::/48` | Yes | Tailscale encrypts it with WireGuard between your devices |
+| Any other `http://` (a LAN IP, a public domain) | No | The token would travel in clear text; use the Tailscale name or `https://` |
+
+Use the hub's Tailscale name or `100.x` address, not its LAN IP: a LAN IP bypasses Tailscale even when it is installed. `100.64.0.0/10` and `*.ts.net` are trusted by address; keep Tailscale connected on the client so they actually route through the tailnet. If you want TLS on the tailnet as well, `tailscale serve --bg --https=443 http://localhost:8787` on the hub gives it a valid certificate for `https://<machine>.<tailnet>.ts.net`.
+
+`mobile_upload_artifact` only uploads files under the current working directory, after following symlinks. Use `/mobile run` for builds stored elsewhere.
+
 ## Quickstart (3 Steps)
 
 ### 1. Install, verify prerequisites, and start `gentle-mobile-hub` on the emulator host

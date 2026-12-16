@@ -1,4 +1,5 @@
-import { extname } from "node:path";
+import { realpathSync } from "node:fs";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export type Platform = "android" | "ios";
 
@@ -37,4 +38,25 @@ export function planRun(paths: string[]): RunItem[] {
 		items.push({ path, platform });
 	}
 	return items;
+}
+
+/**
+ * Resolves a path the agent asked to upload and keeps it inside the working directory
+ * (after following symlinks), so a prompt-injected agent cannot ship arbitrary files.
+ * User-typed /mobile run paths do not go through this check.
+ */
+export function resolveUploadPath(cwd: string, path: string): string {
+	const root = realpathSync(cwd);
+	let real: string;
+	try {
+		real = realpathSync(resolve(root, path));
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException).code;
+		throw new Error(code === "ENOENT" ? `${path}: file not found` : `${path}: cannot be read (${code ?? "error"})`);
+	}
+	const rel = relative(root, real);
+	if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+		throw new Error(`${path}: outside the working directory; mobile_upload_artifact only uploads files under ${root}. Ask the user to run /mobile run with that path instead.`);
+	}
+	return real;
 }
