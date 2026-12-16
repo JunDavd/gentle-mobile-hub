@@ -78,7 +78,7 @@ sequenceDiagram
     participant Sim as iOS Simulator / Android Emulator
     participant Stream as expo-device-hub (Token Auth)
 
-    User->>Tailscale: POST /v1/artifacts (.apk/.ipa/.zip + Bearer token)
+    User->>Tailscale: POST /v1/artifacts (.apk or one simulator .app in a ZIP + Bearer token)
     Tailscale->>Hub: Forward upload
     Hub-->>User: 201 Created {id, filename, sizeBytes}
 
@@ -88,7 +88,7 @@ sequenceDiagram
     Hub->>Stream: EnsureRunning (--require-token)
     Hub-->>User: BootResult {device, previewUrl, streamPort}
 
-    User->>Stream: Open authenticated previewUrl in GPUI browser
+    User->>Stream: Open sensitive shared dashboard URL privately in GPUI
     Stream-->>User: Live interactive device video stream
 
     User->>Tailscale: MCP device_install (artifactId) & device_act (snapshot/press/fill)

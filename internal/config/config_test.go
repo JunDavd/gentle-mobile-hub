@@ -28,6 +28,9 @@ func TestLoadFromDefaults(t *testing.T) {
 	if cfg.Token != "" {
 		t.Errorf("Token = %q, want empty", cfg.Token)
 	}
+	if cfg.BootTimeout != 3*time.Minute {
+		t.Fatalf("default boot timeout: %v", cfg.BootTimeout)
+	}
 	if cfg.IdleTTL != DefaultIdleTTL {
 		t.Errorf("IdleTTL = %v, want %v", cfg.IdleTTL, DefaultIdleTTL)
 	}
@@ -59,6 +62,7 @@ func TestLoadFromOverrides(t *testing.T) {
 		"GENTLE_MOBILE_ADDR":            "0.0.0.0:9090",
 		"GENTLE_MOBILE_TOKEN":           "super-secret-token",
 		"GENTLE_MOBILE_IDLE_TTL":        "45m",
+		"GENTLE_MOBILE_BOOT_TIMEOUT":    "42s",
 		"GENTLE_MOBILE_PUBLIC_HOST":     "mac-studio.tail1234.ts.net",
 		"GENTLE_MOBILE_HUB_PORT":        "3555",
 		"GENTLE_MOBILE_ARTIFACT_DIR":    artifactDir,
@@ -76,6 +80,9 @@ func TestLoadFromOverrides(t *testing.T) {
 	}
 	if cfg.Token != "super-secret-token" {
 		t.Errorf("Token = %q, want %q", cfg.Token, "super-secret-token")
+	}
+	if cfg.BootTimeout != 42*time.Second {
+		t.Fatalf("boot timeout: %v", cfg.BootTimeout)
 	}
 	if cfg.IdleTTL != 45*time.Minute {
 		t.Errorf("IdleTTL = %v, want %v", cfg.IdleTTL, 45*time.Minute)
@@ -210,6 +217,8 @@ func TestLoadFromInvalidEnvParsing(t *testing.T) {
 		name string
 		env  map[string]string
 	}{
+		{name: "invalid boot timeout", env: map[string]string{"GENTLE_MOBILE_BOOT_TIMEOUT": "no"}},
+		{name: "zero boot timeout", env: map[string]string{"GENTLE_MOBILE_BOOT_TIMEOUT": "0s"}},
 		{name: "invalid idle ttl string", env: map[string]string{"GENTLE_MOBILE_IDLE_TTL": "not-a-duration"}},
 		{name: "negative idle ttl env", env: map[string]string{"GENTLE_MOBILE_IDLE_TTL": "-10m"}},
 		{name: "invalid hub port string", env: map[string]string{"GENTLE_MOBILE_HUB_PORT": "abc"}},

@@ -2,14 +2,19 @@ package agentdevice
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
+	"github.com/JunDavd/gentle-mobile-hub/internal/npmcli"
 )
 
 const defaultBinary = "agent-device"
+
+var emulatorSerial = regexp.MustCompile(`^emulator-[0-9]+$`)
 
 // Options configures the agent-device UIDriver adapter.
 type Options struct {
@@ -20,9 +25,10 @@ type Options struct {
 // Driver executes semantic UI automation commands via the `agent-device` CLI
 // without shell interpolation.
 type Driver struct {
-	runner  domain.CommandRunner
-	binary  string
-	tempDir string
+	runner   domain.CommandRunner
+	binary   string
+	resolver npmcli.Resolver
+	tempDir  string
 }
 
 var _ domain.UIDriver = (*Driver)(nil)
@@ -34,9 +40,10 @@ func New(runner domain.CommandRunner, opts Options) *Driver {
 		bin = defaultBinary
 	}
 	return &Driver{
-		runner:  runner,
-		binary:  bin,
-		tempDir: opts.TempDir,
+		runner:   runner,
+		binary:   bin,
+		resolver: npmcli.Host(),
+		tempDir:  opts.TempDir,
 	}
 }
 
@@ -54,7 +61,7 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		return domain.ActionResult{}, err
 	}
 
-	binPath, err := d.runner.LookPath(d.binary)
+	cmd, err := d.resolver.Resolve(d.binary, defaultBinary, d.runner.LookPath)
 	if err != nil {
 		return domain.ActionResult{}, err
 	}
@@ -66,18 +73,25 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		defer cancel()
 	}
 
+	selector := "--device"
+	if req.Platform == domain.PlatformAndroid && emulatorSerial.MatchString(deviceID) {
+		selector = "--serial"
+	}
+	// Keep arbitrary device names out of session paths while reusing the session across calls.
+	digest := sha256.Sum256([]byte(deviceID))
+	session := fmt.Sprintf("gmh-%s-%x", req.Platform, digest[:16])
+	args := []string{string(req.Action), "--platform", string(req.Platform), selector, deviceID, "--session", session}
+
 	switch req.Action {
-	case domain.ActionSnapshot:
-		args := []string{"snapshot", "--platform", string(req.Platform), "--device", deviceID}
-		return d.runTextAction(runCtx, binPath, args)
+	case domain.ActionSnapshot, domain.ActionLogs:
+		return d.runTextAction(runCtx, cmd, args)
 
 	case domain.ActionPress:
 		target, err := validateSafeArg("target", req.Target)
 		if err != nil {
 			return domain.ActionResult{}, err
 		}
-		args := []string{"press", "--platform", string(req.Platform), "--device", deviceID, target}
-		return d.runTextAction(runCtx, binPath, args)
+		return d.runTextAction(runCtx, cmd, append(args, target))
 
 	case domain.ActionFill:
 		target, err := validateSafeArg("target", req.Target)
@@ -87,23 +101,17 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		if req.Text == "" {
 			return domain.ActionResult{}, fmt.Errorf("%w: text is required for fill action", domain.ErrInvalidInput)
 		}
-		args := []string{"fill", "--platform", string(req.Platform), "--device", deviceID, target, req.Text}
-		return d.runTextAction(runCtx, binPath, args)
+		return d.runTextAction(runCtx, cmd, append(args, target, req.Text))
 
 	case domain.ActionOpen:
 		pkgID, err := validateSafeArg("packageId", req.PackageID)
 		if err != nil {
 			return domain.ActionResult{}, err
 		}
-		args := []string{"open", "--platform", string(req.Platform), "--device", deviceID, pkgID}
-		return d.runTextAction(runCtx, binPath, args)
-
-	case domain.ActionLogs:
-		args := []string{"logs", "--platform", string(req.Platform), "--device", deviceID}
-		return d.runTextAction(runCtx, binPath, args)
+		return d.runTextAction(runCtx, cmd, append(args, pkgID))
 
 	case domain.ActionScreenshot:
-		return d.runScreenshot(runCtx, binPath, req.Platform, deviceID)
+		return d.runScreenshot(runCtx, cmd, args)
 
 	default:
 		return domain.ActionResult{}, fmt.Errorf("%w: unsupported action %q", domain.ErrInvalidInput, req.Action)
@@ -112,25 +120,29 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 
 // Doctor checks whether `agent-device` is available on PATH.
 func (d *Driver) Doctor(_ context.Context) domain.DoctorCheck {
-	path, err := d.runner.LookPath(d.binary)
+	cmd, err := d.resolver.Resolve(d.binary, defaultBinary, d.runner.LookPath)
 	if err != nil {
+		detail := "agent-device not found on PATH; install with: npm install -g agent-device"
+		if d.resolver.Windows {
+			detail = fmt.Sprintf("%v; install with: npm install -g agent-device", err)
+		}
 		return domain.DoctorCheck{
 			Name:     "agent-device",
 			OK:       false,
-			Detail:   "agent-device not found on PATH; install with: npm install -g agent-device",
+			Detail:   detail,
 			Required: true,
 		}
 	}
 	return domain.DoctorCheck{
 		Name:     "agent-device",
 		OK:       true,
-		Detail:   path,
+		Detail:   cmd.Path,
 		Required: true,
 	}
 }
 
-func (d *Driver) runTextAction(ctx context.Context, binPath string, args []string) (domain.ActionResult, error) {
-	res, err := d.runner.Run(ctx, binPath, args...)
+func (d *Driver) runTextAction(ctx context.Context, cmd npmcli.Command, args []string) (domain.ActionResult, error) {
+	res, err := d.runner.Run(ctx, cmd.Path, cmd.Args(args)...)
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("agent-device %s: %w (stderr: %s)", args[0], err, strings.TrimSpace(res.Stderr))
 	}
@@ -139,7 +151,7 @@ func (d *Driver) runTextAction(ctx context.Context, binPath string, args []strin
 	}, nil
 }
 
-func (d *Driver) runScreenshot(ctx context.Context, binPath string, platform domain.Platform, deviceID string) (domain.ActionResult, error) {
+func (d *Driver) runScreenshot(ctx context.Context, cmd npmcli.Command, args []string) (domain.ActionResult, error) {
 	tmpFile, err := os.CreateTemp(d.tempDir, "gentle-mobile-screenshot-*.png")
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("create temp screenshot file: %w", err)
@@ -148,8 +160,8 @@ func (d *Driver) runScreenshot(ctx context.Context, binPath string, platform dom
 	_ = tmpFile.Close()
 	defer os.Remove(tmpPath)
 
-	args := []string{"screenshot", "--platform", string(platform), "--device", deviceID, tmpPath}
-	res, err := d.runner.Run(ctx, binPath, args...)
+	args = append(args, tmpPath)
+	res, err := d.runner.Run(ctx, cmd.Path, cmd.Args(args)...)
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("agent-device screenshot: %w (stderr: %s)", err, strings.TrimSpace(res.Stderr))
 	}

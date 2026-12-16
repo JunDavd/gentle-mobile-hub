@@ -189,7 +189,7 @@ func TestRunDoctorTextAndJSON(t *testing.T) {
 		wantIOSOK      *bool
 	}{
 		{
-			name: "android usable on linux exits 0 and prints structured statuses",
+			name: "android base without ffmpeg reports missing preview and exits 1",
 			args: []string{"doctor"},
 			goos: "linux",
 			runner: &fakeRunner{
@@ -200,8 +200,13 @@ func TestRunDoctorTextAndJSON(t *testing.T) {
 					"expo-device-hub": "/usr/local/bin/expo-device-hub",
 				},
 			},
-			wantCode: 0,
+			wantCode: 1,
 			wantStdoutSubs: []string{
+				"Android: base=true preview=false",
+				"Automation: true",
+				"Status: not ready",
+				"Install ffmpeg",
+				"[MISSING] ffmpeg",
 				"[OK]",
 				"adb",
 				"emulator",
@@ -228,6 +233,8 @@ func TestRunDoctorTextAndJSON(t *testing.T) {
 			},
 			wantCode: 0,
 			wantStdoutSubs: []string{
+				"iOS: base=true preview=true",
+				"Status: ready (usable platforms: ios)",
 				"[MISSING]",
 				"adb",
 				"emulator",
@@ -326,6 +333,60 @@ func TestRunDoctorTextAndJSON(t *testing.T) {
 				if !strings.Contains(out, sub) {
 					t.Errorf("stdout missing %q:\n%s", sub, out)
 				}
+			}
+		})
+	}
+}
+
+func TestRunDoctorCapabilities(t *testing.T) {
+	for _, tt := range []struct {
+		name, missing              string
+		androidPreview, iosPreview bool
+		automation, ready          bool
+	}{
+		{"both complete", "", true, true, true, true},
+		{"only iOS complete", "ffmpeg", false, true, true, true},
+		{"no streaming", "expo-device-hub", false, false, true, false},
+		{"no automation", "agent-device", true, true, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			paths := make(map[string]string)
+			for _, tool := range []string{"adb", "emulator", "xcrun", "ffmpeg", "expo-device-hub", "agent-device"} {
+				if tool != tt.missing {
+					paths[tool] = "/bin/" + tool
+				}
+			}
+			deps := cliDeps{
+				goos: "darwin",
+				runner: &fakeRunner{paths: paths, runs: map[string]domain.CommandResult{
+					"xcrun --find simctl": {Stdout: "/bin/simctl\n"},
+				}},
+				stat:   func(string) bool { return false },
+				exists: func(string) bool { return false },
+			}
+			var stdout, stderr bytes.Buffer
+			code := runWithDeps(context.Background(), []string{"doctor", "--json"}, emptyEnv, &stdout, &stderr, deps)
+			wantCode := 1
+			if tt.ready {
+				wantCode = 0
+			}
+			if code != wantCode || stderr.Len() != 0 {
+				t.Errorf("exit=%d want %d, stderr=%q", code, wantCode, stderr.String())
+			}
+			var report map[string]any
+			if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]bool{
+				"androidUsable": true, "iosUsable": true, "ready": tt.ready,
+				"androidPreview": tt.androidPreview, "iosPreview": tt.iosPreview, "automation": tt.automation,
+			} {
+				if report[key] != want {
+					t.Errorf("%s=%v want %v", key, report[key], want)
+				}
+			}
+			if strings.Contains(stdout.String(), "Install Xcode") || strings.Contains(stdout.String(), "optional, improves") {
+				t.Errorf("misleading guidance: %s", stdout.String())
 			}
 		})
 	}

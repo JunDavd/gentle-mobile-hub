@@ -13,15 +13,15 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
 
 ## Hard Rules
 
-- **Never hardcode or print tokens**: always read `GENTLE_MOBILE_TOKEN` from the environment or MCP configuration; never echo raw Bearer tokens in terminal output, code, or chat replies.
+- **Never hardcode or print tokens**: use the same `GENTLE_MOBILE_TOKEN` in the server and client environments; configure Gentle Shell with `--bearer-token-env-var GENTLE_MOBILE_TOKEN`; never echo raw Bearer tokens in terminal output, code, or chat replies.
 - **Prefer semantic snapshots over blind coordinates**: run `device_act` with `action: "snapshot"` first to inspect the UI tree and element references, then use `press` or `fill` against those targets. Reserve `screenshot` for visual verification.
-- **Upload remote binaries via `/v1/artifacts`**: when `gentle-mobile-hub` runs on another machine (for example a remote Mac over Tailscale), upload `.apk`, `.ipa`, or `.zip` builds to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `gentle-mobile-hub` host.
+- **Upload remote binaries via `/v1/artifacts`**: when `gentle-mobile-hub` runs on another machine (for example a remote Mac over Tailscale), upload an Android `.apk` or a ZIP containing exactly one iOS Simulator `.app` (never a physical-device `.ipa`) to `POST /v1/artifacts` and pass `artifactId` to `device_install`. Use `artifactPath` only for files already on the `gentle-mobile-hub` host.
 - **Always shut down devices when finished**: call `device_shutdown` at the end of a test run so simulators and emulators do not stay warm until `GENTLE_MOBILE_IDLE_TTL` expires.
 
 ## Standard Workflow
 
 1. **Discover devices**: call `device_list` (optional `platform`: `"android"` or `"ios"`) to get available device IDs, names, and current states.
-2. **Boot device & get stream URL**: call `device_boot` with `platform` and `device` (AVD name, emulator serial, simulator UDID, or simulator name). Capture `device.id` and `previewUrl`.
+2. **Boot device & get stream URL**: call `device_boot` with `platform` and `device` (AVD name, emulator serial, simulator UDID, or simulator name). Capture `device.id` and `previewUrl`. The URL grants access to a shared dashboard; never log it or include it in chat.
 3. **Open live preview in Gentle Shell GPUI**: if `previewUrl` is returned, open it in Gentle Shell's integrated browser so the developer can watch and interact live:
    ```bash
    gentle-open "<previewUrl>"
@@ -34,7 +34,7 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
        -F "file=@./path/to/app.apk"
      ```
      (Or raw upload with `-H "X-Filename: app.apk" --data-binary @./path/to/app.apk`.)
-   - Call `device_install` with `platform`, `deviceId`, and the returned `artifactId`.
+   - Call `device_install` with `platform`, `deviceId`, and the returned `id` as `artifactId`.
 5. **Drive and inspect the UI (`device_act` loop)**:
    - Launch the app: `action: "open"`, `packageId: "<bundle-or-package-id>"`.
    - Inspect elements: `action: "snapshot"`.
@@ -56,4 +56,4 @@ Use this skill when building, installing, inspecting, or testing an iOS or Andro
 
 - **HTTP 401 on `/mcp` or `/v1/artifacts`**: verify the client's `Authorization: Bearer <token>` header matches `GENTLE_MOBILE_TOKEN` on the host.
 - **iOS unsupported error**: iOS Simulators require `gentle-mobile-hub` running on a macOS host with full Xcode (`xcrun simctl`).
-- **Missing host tools**: run `gentle-mobile-hub doctor` on the emulator host to verify `adb`, `emulator`, `xcrun simctl`, `agent-device`, and `expo-device-hub`.
+- **Missing host tools**: run `gentle-mobile-hub doctor` on the emulator host to verify base tools (`adb` and `emulator` or `xcrun simctl`), preview (`expo-device-hub`, plus `ffmpeg` for Android), and automation (`agent-device`).

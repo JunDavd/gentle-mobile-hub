@@ -45,7 +45,34 @@ func (f *fakeRunner) LookPath(name string) (string, error) {
 	return "", fmt.Errorf("%w: %s", domain.ErrToolUnavailable, name)
 }
 
+func snapshotSession(t *testing.T, platform domain.Platform, id string) string {
+	t.Helper()
+	r := &fakeRunner{lookPath: map[string]string{"agent-device": "/usr/bin/agent-device"}}
+	_, err := New(r, Options{}).Execute(t.Context(), domain.ActionRequest{
+		Platform: platform, DeviceID: id, Action: domain.ActionSnapshot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.calls) != 1 || len(r.calls[0]) != 8 || r.calls[0][6] != "--session" || r.calls[0][7] == "" {
+		t.Fatalf("expected an explicit snapshot session, got %q", r.calls)
+	}
+	return r.calls[0][7]
+}
+
+func TestDeviceSessions(t *testing.T) {
+	first := snapshotSession(t, domain.PlatformAndroid, "emulator-5554")
+	if first != snapshotSession(t, domain.PlatformAndroid, " emulator-5554 ") {
+		t.Error("same device did not reuse its session")
+	}
+	if first == snapshotSession(t, domain.PlatformAndroid, "emulator-5556") || first == snapshotSession(t, domain.PlatformIOS, "emulator-5554") {
+		t.Error("distinct devices shared a session")
+	}
+}
+
 func TestDriverExecuteActions(t *testing.T) {
+	android := snapshotSession(t, domain.PlatformAndroid, "emulator-5554")
+	ios := snapshotSession(t, domain.PlatformIOS, "UDID-1")
 	tests := []struct {
 		name       string
 		req        domain.ActionRequest
@@ -61,7 +88,7 @@ func TestDriverExecuteActions(t *testing.T) {
 				Action:   domain.ActionSnapshot,
 			},
 			stdout:     "[e1] Button \"Login\"\n",
-			wantArgs:   []string{"snapshot", "--platform", "android", "--device", "emulator-5554"},
+			wantArgs:   []string{"snapshot", "--platform", "android", "--serial", "emulator-5554", "--session", android},
 			wantOutput: "[e1] Button \"Login\"",
 		},
 		{
@@ -73,7 +100,7 @@ func TestDriverExecuteActions(t *testing.T) {
 				Target:   "@e1",
 			},
 			stdout:     "pressed @e1\n",
-			wantArgs:   []string{"press", "--platform", "ios", "--device", "UDID-1", "@e1"},
+			wantArgs:   []string{"press", "--platform", "ios", "--device", "UDID-1", "--session", ios, "@e1"},
 			wantOutput: "pressed @e1",
 		},
 		{
@@ -86,7 +113,7 @@ func TestDriverExecuteActions(t *testing.T) {
 				Text:     "alice@example.com",
 			},
 			stdout:     "filled @email\n",
-			wantArgs:   []string{"fill", "--platform", "android", "--device", "emulator-5554", "@email", "alice@example.com"},
+			wantArgs:   []string{"fill", "--platform", "android", "--serial", "emulator-5554", "--session", android, "@email", "alice@example.com"},
 			wantOutput: "filled @email",
 		},
 		{
@@ -98,8 +125,18 @@ func TestDriverExecuteActions(t *testing.T) {
 				PackageID: "com.example.app",
 			},
 			stdout:     "opened com.example.app\n",
-			wantArgs:   []string{"open", "--platform", "ios", "--device", "UDID-1", "com.example.app"},
+			wantArgs:   []string{"open", "--platform", "ios", "--device", "UDID-1", "--session", ios, "com.example.app"},
 			wantOutput: "opened com.example.app",
+		},
+		{
+			name: "open Android settings",
+			req: domain.ActionRequest{
+				DeviceID:  "emulator-5554",
+				Platform:  domain.PlatformAndroid,
+				Action:    domain.ActionOpen,
+				PackageID: "com.android.settings",
+			},
+			wantArgs: []string{"open", "--platform", "android", "--serial", "emulator-5554", "--session", android, "com.android.settings"},
 		},
 		{
 			name: "logs",
@@ -109,7 +146,7 @@ func TestDriverExecuteActions(t *testing.T) {
 				Action:   domain.ActionLogs,
 			},
 			stdout:     "INFO app started\n",
-			wantArgs:   []string{"logs", "--platform", "android", "--device", "emulator-5554"},
+			wantArgs:   []string{"logs", "--platform", "android", "--serial", "emulator-5554", "--session", android},
 			wantOutput: "INFO app started",
 		},
 	}
@@ -149,14 +186,16 @@ func TestDriverExecuteScreenshotReadsPNGAndCleansUpTempFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01}
 	var capturedPath string
+	session := snapshotSession(t, domain.PlatformAndroid, "emulator-5554")
+	want := []string{"screenshot", "--platform", "android", "--serial", "emulator-5554", "--session", session}
 
 	runner := &fakeRunner{
 		lookPath: map[string]string{"agent-device": "/usr/local/bin/agent-device"},
 		runFn: func(_ context.Context, _ string, args []string) (domain.CommandResult, error) {
-			if len(args) != 6 || args[0] != "screenshot" {
+			if len(args) != 8 || !reflect.DeepEqual(args[:7], want) {
 				return domain.CommandResult{ExitCode: 1}, fmt.Errorf("unexpected screenshot args: %v", args)
 			}
-			capturedPath = args[5]
+			capturedPath = args[7]
 			if err := os.WriteFile(capturedPath, pngBytes, 0o600); err != nil {
 				return domain.CommandResult{ExitCode: 1}, err
 			}
@@ -285,5 +324,42 @@ func TestDriverDoctor(t *testing.T) {
 	check = missingDriver.Doctor(context.Background())
 	if check.OK || check.Name != "agent-device" {
 		t.Fatalf("Doctor() = %+v, want OK=false Name=agent-device", check)
+	}
+}
+
+func TestDriverNpmShim(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "AppData", "Roaming", "npm")
+	pkg := filepath.Join(root, "node_modules", "agent-device")
+	if err := os.MkdirAll(pkg, 0755); err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(pkg, "cli.js")
+	if err := os.WriteFile(filepath.Join(pkg, "package.json"), []byte(`{"bin":{"agent-device":"./cli.js"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(entry, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	r := &fakeRunner{lookPath: map[string]string{"agent-device": filepath.Join(root, "agent-device.CMD")}}
+	d := New(r, Options{})
+	d.resolver.Windows = true
+	req := domain.ActionRequest{Platform: domain.PlatformAndroid, DeviceID: "emu", Action: domain.ActionFill, Target: "input", Text: `a & "b" | %PATH%`}
+	if d.Doctor(t.Context()).OK {
+		t.Error("Doctor reported ready without Node")
+	}
+	if _, err := d.Execute(t.Context(), req); !errors.Is(err, domain.ErrToolUnavailable) || len(r.calls) != 0 {
+		t.Errorf("missing Node: err=%v calls=%q", err, r.calls)
+	}
+	node := filepath.Join(root, "Node JS", "node.exe")
+	r.lookPath["node.exe"] = node
+	if !d.Doctor(t.Context()).OK {
+		t.Error("Doctor rejected valid npm installation")
+	}
+	if _, err := d.Execute(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{node, entry, "fill", "--platform", "android", "--device", "emu", "--session", snapshotSession(t, req.Platform, req.DeviceID), "input", req.Text}}
+	if !reflect.DeepEqual(r.calls, want) {
+		t.Fatalf("calls=%q want %q", r.calls, want)
 	}
 }
