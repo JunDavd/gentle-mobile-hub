@@ -1,0 +1,26 @@
+# Compiled binaries and build artifacts
+/limrun-hub
+/limrun-hub.exe
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go test and coverage outputs
+*.test
+*.out
+coverage.*
+
+# Local environment secrets
+.env
+.env.*
+
+# Editor and OS temp files
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*.swo
+*~
