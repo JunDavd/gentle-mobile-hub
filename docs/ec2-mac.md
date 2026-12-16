@@ -26,20 +26,22 @@ Pick an Apple Silicon type (`mac2*`, `mac-m4*`): the Android emulator needs an A
 2. Wait until the instance is reachable in **Systems Manager → Session Manager** (macOS boot takes several minutes), then start a session and switch to `ec2-user`.
 3. Copy `scripts/provision-macos.sh` to the Mac and run it:
 
+   Presign the `.xip` with a long expiry, for example `aws s3 presign s3://<bucket>/Xcode.xip --expires-in 21600` (6 hours), so a re-run can still resume it. Paste the URL and the Tailscale key with `read -rs`, which keeps them out of the screen and the shell history:
+
    ```bash
-   export XCODE_XIP_URL='<presigned S3 URL>'   # aws s3 presign s3://bucket/Xcode.xip --expires-in 3600
+   read -rs XCODE_XIP_URL && export XCODE_XIP_URL
    export XCODE_XIP_SHA256='<sha256>'
-   export TS_AUTHKEY='<tailscale auth key>'    # or omit and run `sudo tailscale up` interactively
+   read -rs TS_AUTHKEY && export TS_AUTHKEY      # or skip it and run `sudo tailscale up` interactively
    bash provision-macos.sh
    ```
 
-   Preview the plan first with `PROVISION_DRY_RUN=1 bash provision-macos.sh`. The script is idempotent, so re-run it after fixing a failed step. Expect about an hour, most of it for Xcode and the iOS runtime.
-4. Load `GENTLE_MOBILE_TOKEN` in the Mac session and run the `gentle-mobile-hub serve ...` command the summary prints.
+   Preview the plan first with `PROVISION_DRY_RUN=1 bash provision-macos.sh`. Xcode downloads first and resumes on a re-run. The script is idempotent, so re-run it after fixing a failed step. Expect about an hour, most of it for Xcode and the iOS runtime.
+4. Load `GENTLE_MOBILE_TOKEN` in the Mac session (`read -rs GENTLE_MOBILE_TOKEN && export GENTLE_MOBILE_TOKEN`) and run the `gentle-mobile-hub serve ...` command the summary prints. It binds to the Mac's Tailscale address, so a security-group mistake cannot expose the hub.
 5. On your machine, with the same token exported: `/mobile setup http://<mac>.<tailnet>.ts.net:8787`, then `/mobile status`, then `/mobile run app.apk app-simulator.zip`.
 
 ## After the session
 
-1. Create an AMI from the instance so the next session starts with everything installed. Deregister it when you no longer need it, because snapshots are billed monthly.
+1. Clear the shell history (`rm -f ~/.zsh_history ~/.bash_history ~/.cache/gmh-xcode/Xcode.xip`) and log the Mac out of Tailscale (`sudo tailscale logout`). Then create an AMI from the instance, so the next session starts with everything installed. Deregister the AMI when you no longer need it, because snapshots are billed monthly.
 2. Terminate the instance.
 3. **Release the Dedicated Host**: `aws ec2 release-hosts --host-ids <host-id> --region us-east-2`. Confirm with `aws ec2 describe-hosts --region us-east-2` that no host is still allocated.
 4. Delete the Xcode `.xip` from S3 if you will not reuse it, and revoke the Tailscale auth key.

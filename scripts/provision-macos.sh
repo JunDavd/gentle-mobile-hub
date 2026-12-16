@@ -11,7 +11,10 @@
 #   XCODE_XIP_SHA256   Expected SHA-256 of that .xip.
 #   VERSION            gentle-mobile-hub release to install (default: latest).
 #   GMH_BINARY_URL     https URL of a gentle-mobile-hub-darwin-arm64 binary (pre-release testing).
-#   TS_AUTHKEY         Tailscale auth key for a non-interactive `tailscale up`.
+#   GMH_BINARY_SHA256  Required with GMH_BINARY_URL.
+#   TS_AUTHKEY         Tailscale auth key for a non-interactive `tailscale up`. It is passed to
+#                      tailscale through a private temporary file, never on the command line.
+#                      Read it without echo: read -rs TS_AUTHKEY && export TS_AUTHKEY
 #   TS_HOSTNAME        Tailscale machine name (default: gmh-mac).
 #   PROVISION_ALLOW_NON_MACOS=1  Test-only: allow the dry run on Linux.
 #   PROVISION_XCODE_APP          Xcode location (default /Applications/Xcode.app); tests point it elsewhere.
@@ -31,13 +34,14 @@ log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
 plan() { printf '[plan] %s\n' "$*"; }
 die() { printf 'provision: %s\n' "$*" >&2; exit 1; }
 is_set() { if [ -n "${1:-}" ]; then echo set; else echo "not set"; fi; }
+is_https() { case "${1:-}" in https://*) return 0 ;; *) return 1 ;; esac; }
 optional_failed() { FAILED_OPTIONAL="$FAILED_OPTIONAL $1"; log "WARNING: $1 failed; continuing"; }
 
 guard_os() {
 	if [ "$(uname -s)" != "Darwin" ] && [ "${PROVISION_ALLOW_NON_MACOS:-0}" != "1" ]; then
 		die "this script provisions macOS hosts only (uname: $(uname -s))"
 	fi
-	if [ "$(id -u)" = "0" ]; then
+	if [ "$DRY" != "1" ] && [ "$(id -u)" = "0" ]; then
 		die "run as the regular user (ec2-user), not root; the script uses sudo where needed"
 	fi
 }
@@ -91,6 +95,7 @@ step_android() {
 		echo no | avdmanager create avd -n "$AVD_NAME" -k "$SYSTEM_IMAGE" -d pixel_7 || die "avdmanager create failed"
 	fi
 	if ! grep -q "ANDROID_HOME" "$HOME/.zprofile" 2>/dev/null; then
+		# shellcheck disable=SC2016 # $ANDROID_HOME and $PATH must stay literal in .zprofile
 		{
 			echo "export JAVA_HOME=\"$JAVA_HOME\""
 			echo "export ANDROID_HOME=\"$ANDROID_HOME\""
@@ -114,11 +119,12 @@ step_xcode() {
 			plan "xcode: accept license, first launch, download the iOS platform"
 			return
 		fi
-		local dir
-		dir=$(mktemp -d)
-		log "xcode: downloading the .xip (this takes a while)"
-		if ! curl -fsSL -o "$dir/Xcode.xip" "$XCODE_XIP_URL"; then
-			rm -rf "$dir"; optional_failed "xcode download"; return
+		# Persistent and resumable: a re-run continues a partial multi-GB download.
+		local dir="$HOME/.cache/gmh-xcode"
+		mkdir -p "$dir"
+		log "xcode: downloading the .xip (this takes a while; re-runs resume it)"
+		if ! curl -fsSL --retry 5 --retry-all-errors -C - -o "$dir/Xcode.xip" "$XCODE_XIP_URL"; then
+			optional_failed "xcode download (re-run to resume; presign a new URL if it expired)"; return
 		fi
 		if [ -n "${XCODE_XIP_SHA256:-}" ]; then
 			local got
@@ -128,11 +134,12 @@ step_xcode() {
 			fi
 		fi
 		log "xcode: expanding"
-		(cd "$dir" && xip --expand Xcode.xip) || { rm -rf "$dir"; optional_failed "xcode expand"; return; }
+		rm -rf "$dir"/Xcode*.app
+		(cd "$dir" && xip --expand Xcode.xip) || { optional_failed "xcode expand"; return; }
 		local app
 		app=$(find "$dir" -maxdepth 1 -name 'Xcode*.app' | head -n 1)
-		[ -n "$app" ] || { rm -rf "$dir"; optional_failed "xcode expand (no .app)"; return; }
-		sudo mv "$app" "$XCODE_APP" || { rm -rf "$dir"; optional_failed "xcode move"; return; }
+		[ -n "$app" ] || { optional_failed "xcode expand (no .app)"; return; }
+		sudo mv "$app" "$XCODE_APP" || { optional_failed "xcode move"; return; }
 		rm -rf "$dir"
 	fi
 	log "xcode: configuring"
@@ -157,15 +164,28 @@ step_gmh() {
 	export PATH="$HOME/.local/bin:$PATH"
 	if [ -n "${GMH_BINARY_URL:-}" ]; then
 		log "gentle-mobile-hub: installing from GMH_BINARY_URL"
-		curl -fsSL -o "$HOME/.local/bin/.gentle-mobile-hub.tmp" "$GMH_BINARY_URL" || die "binary download failed"
+		curl -fsSL --retry 3 -o "$HOME/.local/bin/.gentle-mobile-hub.tmp" "$GMH_BINARY_URL" || die "binary download failed"
+		if [ "$(shasum -a 256 "$HOME/.local/bin/.gentle-mobile-hub.tmp" | cut -d' ' -f1)" != "$(printf '%s' "$GMH_BINARY_SHA256" | tr 'A-F' 'a-f')" ]; then
+			rm -f "$HOME/.local/bin/.gentle-mobile-hub.tmp"; die "GMH_BINARY_URL checksum mismatch"
+		fi
 		chmod 0755 "$HOME/.local/bin/.gentle-mobile-hub.tmp"
 		"$HOME/.local/bin/.gentle-mobile-hub.tmp" version || die "downloaded binary does not run"
 		mv -f "$HOME/.local/bin/.gentle-mobile-hub.tmp" "$HOME/.local/bin/gentle-mobile-hub"
 	else
-		log "gentle-mobile-hub: installing ${VERSION:-latest}"
-		curl -fsSL https://github.com/JunDavd/gentle-mobile-hub/releases/latest/download/install.sh |
-			VERSION="${VERSION:-latest}" INSTALL_DIR="$HOME/.local/bin" sh || die "gentle-mobile-hub install failed"
+		local version="${VERSION:-latest}" url tmp
+		if [ "$version" = "latest" ]; then
+			url="https://github.com/JunDavd/gentle-mobile-hub/releases/latest/download/install.sh"
+		else
+			case "$version" in v*) ;; *) version="v$version" ;; esac
+			url="https://github.com/JunDavd/gentle-mobile-hub/releases/download/$version/install.sh"
+		fi
+		log "gentle-mobile-hub: installing $version (install.sh verifies the binary against SHA256SUMS)"
+		tmp=$(mktemp)
+		curl -fsSL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; die "install.sh download failed"; }
+		VERSION="$version" INSTALL_DIR="$HOME/.local/bin" sh "$tmp" || { rm -f "$tmp"; die "gentle-mobile-hub install failed"; }
+		rm -f "$tmp"
 	fi
+	# shellcheck disable=SC2016 # literal in .zprofile
 	grep -q '.local/bin' "$HOME/.zprofile" 2>/dev/null || echo 'export PATH="$HOME/.local/bin:$PATH"' >>"$HOME/.zprofile"
 	log "gentle-mobile-hub: doctor"
 	set +e
@@ -188,7 +208,12 @@ step_tailscale() {
 	sudo brew services start tailscale || { optional_failed "tailscaled start"; return; }
 	if [ -n "${TS_AUTHKEY:-}" ]; then
 		log "tailscale: up as $TS_NAME (auth key set)"
-		sudo tailscale up --authkey="$TS_AUTHKEY" --hostname="$TS_NAME" >/dev/null || optional_failed "tailscale up"
+		local keyfile
+		keyfile=$(mktemp)
+		chmod 0600 "$keyfile"
+		printf '%s' "$TS_AUTHKEY" >"$keyfile"
+		sudo tailscale up --auth-key="file:$keyfile" --hostname="$TS_NAME" >/dev/null || optional_failed "tailscale up"
+		rm -f "$keyfile"
 	else
 		log "tailscale: run 'sudo tailscale up --hostname=$TS_NAME' and open the login URL it prints"
 	fi
@@ -196,35 +221,50 @@ step_tailscale() {
 
 step_summary() {
 	if [ "$DRY" = "1" ]; then plan "summary: versions, doctor result, Tailscale name and the serve command"; return; fi
-	local ts_dns="<tailscale-name>"
+	local ts_dns="" ts_ip=""
 	if command -v tailscale >/dev/null 2>&1; then
-		ts_dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1)
-		[ -n "$ts_dns" ] || ts_dns="<tailscale-name>"
+		ts_dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1 || true)
+		ts_ip=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
 	fi
+	[ -n "$ts_dns" ] || ts_dns="<tailscale-name>"
+	[ -n "$ts_ip" ] || ts_ip="<tailscale-ip>"
 	echo
 	log "summary"
-	echo "  Xcode:              $(xcodebuild -version 2>/dev/null | head -n 1 || echo missing)"
+	echo "  Xcode:              $(xcodebuild -version 2>/dev/null | head -n 1 || true)"
 	echo "  iOS runtimes:       $(xcrun simctl list runtimes 2>/dev/null | grep -c iOS || true)"
 	echo "  Android emulator:   $(emulator -version 2>/dev/null | head -n 1 || echo missing)"
 	echo "  node:               $(node --version 2>/dev/null || echo missing)"
-	echo "  agent-device:       $(command -v agent-device >/dev/null && echo installed || echo missing)"
-	echo "  expo-device-hub:    $(command -v expo-device-hub >/dev/null && echo installed || echo missing)"
+	echo "  agent-device:       $(command -v agent-device || echo missing)"
+	echo "  expo-device-hub:    $(command -v expo-device-hub || echo missing)"
 	echo "  gentle-mobile-hub:  $(gentle-mobile-hub version 2>/dev/null || echo missing)"
 	echo "  doctor exit code:   $DOCTOR_EXIT"
 	echo "  optional failures: ${FAILED_OPTIONAL:- none}"
 	echo
 	echo "Start the hub after loading GENTLE_MOBILE_TOKEN from your secret store (never write it to a file):"
-	echo "  gentle-mobile-hub serve --addr 0.0.0.0:8787 --public-host $ts_dns"
+	echo "  gentle-mobile-hub serve --addr $ts_ip:8787 --public-host $ts_dns"
+	echo "Binding to the Tailscale address keeps the hub off every other interface."
 	echo "Then, on your machine: /mobile setup http://$ts_dns:8787"
+}
+
+validate_inputs() {
+	if [ -n "${XCODE_XIP_URL:-}" ] && ! is_https "$XCODE_XIP_URL"; then die "XCODE_XIP_URL must be an https URL"; fi
+	if [ -n "${XCODE_XIP_URL:-}" ] && [ -z "${XCODE_XIP_SHA256:-}" ]; then
+		log "WARNING: XCODE_XIP_SHA256 not set; only Apple's xip signature check protects the download"
+	fi
+	if [ -n "${GMH_BINARY_URL:-}" ]; then
+		is_https "$GMH_BINARY_URL" || die "GMH_BINARY_URL must be an https URL"
+		[ -n "${GMH_BINARY_SHA256:-}" ] || die "GMH_BINARY_SHA256 is required with GMH_BINARY_URL"
+	fi
 }
 
 main() {
 	guard_os
+	validate_inputs
 	log "provisioning (dry run: $DRY; Xcode URL $(is_set "${XCODE_XIP_URL:-}"), Tailscale key $(is_set "${TS_AUTHKEY:-}"), binary URL $(is_set "${GMH_BINARY_URL:-}"))"
 	step_disk
+	step_xcode
 	step_homebrew
 	step_android
-	step_xcode
 	step_gmh
 	step_tailscale
 	step_summary
