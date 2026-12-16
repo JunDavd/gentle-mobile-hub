@@ -23,7 +23,8 @@ for cmd in brew npm sdkmanager avdmanager curl xip tailscale sudo xcodebuild xco
 done
 
 run() { # extra env assignments as args
-	env PATH="$STUBS:$PATH" HOME="$WORK/home" "$@" bash "$SCRIPT" >"$WORK/out" 2>"$WORK/err"
+	# A missing Xcode path keeps the plan independent of the host (a Mac may have Xcode installed).
+	env PATH="$STUBS:$PATH" HOME="$WORK/home" PROVISION_XCODE_APP="$WORK/no-Xcode.app" "$@" bash "$SCRIPT" >"$WORK/out" 2>"$WORK/err"
 }
 
 # 1. non-macOS without override

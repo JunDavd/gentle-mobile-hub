@@ -14,11 +14,13 @@
 #   TS_AUTHKEY         Tailscale auth key for a non-interactive `tailscale up`.
 #   TS_HOSTNAME        Tailscale machine name (default: gmh-mac).
 #   PROVISION_ALLOW_NON_MACOS=1  Test-only: allow the dry run on Linux.
+#   PROVISION_XCODE_APP          Xcode location (default /Applications/Xcode.app); tests point it elsewhere.
 #
 # Compatible with the bash 3.2 that ships with macOS.
 set -euo pipefail
 
 AVD_NAME="gmh_pixel_api35"
+XCODE_APP="${PROVISION_XCODE_APP:-/Applications/Xcode.app}"
 SYSTEM_IMAGE="system-images;android-35;google_apis;arm64-v8a"
 TS_NAME="${TS_HOSTNAME:-gmh-mac}"
 DRY="${PROVISION_DRY_RUN:-0}"
@@ -99,7 +101,7 @@ step_android() {
 
 step_xcode() {
 	local manual="manual: brew install xcodes && xcodes install --latest (asks for an Apple ID), then re-run this script"
-	if [ -d /Applications/Xcode.app ]; then
+	if [ -d "$XCODE_APP" ]; then
 		if [ "$DRY" = "1" ]; then plan "xcode: present; accept license, first launch, download the iOS platform"; return; fi
 	elif [ -z "${XCODE_XIP_URL:-}" ]; then
 		if [ "$DRY" = "1" ]; then plan "xcode: skipped (XCODE_XIP_URL not set and Xcode missing) -> $manual"; return; fi
@@ -130,11 +132,11 @@ step_xcode() {
 		local app
 		app=$(find "$dir" -maxdepth 1 -name 'Xcode*.app' | head -n 1)
 		[ -n "$app" ] || { rm -rf "$dir"; optional_failed "xcode expand (no .app)"; return; }
-		sudo mv "$app" /Applications/Xcode.app || { rm -rf "$dir"; optional_failed "xcode move"; return; }
+		sudo mv "$app" "$XCODE_APP" || { rm -rf "$dir"; optional_failed "xcode move"; return; }
 		rm -rf "$dir"
 	fi
 	log "xcode: configuring"
-	sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || { optional_failed "xcode-select"; return; }
+	sudo xcode-select -s "$XCODE_APP/Contents/Developer" || { optional_failed "xcode-select"; return; }
 	sudo xcodebuild -license accept || { optional_failed "xcode license"; return; }
 	sudo xcodebuild -runFirstLaunch || { optional_failed "xcode first launch"; return; }
 	log "xcode: downloading the iOS simulator runtime (several GB)"
