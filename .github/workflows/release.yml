@@ -1,0 +1,87 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+# Serialize releases so two tags never race on the release or the tap; push one tag at a time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to full commit SHAs (tag in the comment).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Validate tag
+        run: |
+          if ! printf '%s' "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "Tag must look like v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          fi
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+          npm test
+          make test-scripts
+
+      - name: Build release assets
+        run: make release-assets VERSION="$GITHUB_REF_NAME"
+
+      # Published assets are immutable: a re-run (for example after a failed tap update)
+      # skips publishing instead of replacing binaries users may already have verified.
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; leaving its assets unchanged"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/release/* --generate-notes --verify-tag
+          fi
+
+      # Only this step and the next one see the tap token.
+      - name: Check Homebrew tap token
+        id: tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then echo "enabled=true" >>"$GITHUB_OUTPUT"; else echo "enabled=false" >>"$GITHUB_OUTPUT"; fi
+
+      - name: Update Homebrew tap
+        if: ${{ steps.tap.outputs.enabled == 'true' }}
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/JunDavd/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp dist/release/gentle-mobile-hub.rb tap/Formula/gentle-mobile-hub.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/gentle-mobile-hub.rb
+          if git diff --cached --quiet; then
+            echo "Formula unchanged"
+          else
+            git commit -m "gentle-mobile-hub ${GITHUB_REF_NAME}"
+            git push origin HEAD
+          fi

@@ -26,3 +26,6 @@ Thumbs.db
 *~
 # Local AI runtime state
 .atl/
+
+#ODD -- doesnt need to be on the repo
+odd/

@@ -4,15 +4,36 @@ Run **iOS Simulators** on a remote Mac and **Android Emulators** on a remote Win
 
 > **Note:** `gentle-mobile-hub` is an independent open-source community project built to integrate with Gentle Shell and is not officially affiliated with or endorsed by Gentle Shell / Gentleman Programming.
 
+## Install
+
+There are two halves: the **server** runs on the machine with the simulators (a rented Mac for iOS, any Windows/Linux/macOS host for Android), and the **Gentle Shell package** runs on your own Windows/WSL or Linux machine.
+
+| Where | What | Command |
+|---|---|---|
+| Emulator host (macOS/Linux) | Server binary, checksum-verified | `curl -fsSL https://github.com/JunDavd/gentle-mobile-hub/releases/latest/download/install.sh \| sh` |
+| Emulator host (macOS/Linux) | Server via Homebrew | `brew install JunDavd/tap/gentle-mobile-hub` |
+| Emulator host (Windows) | Server binary, checksum-verified | `irm https://github.com/JunDavd/gentle-mobile-hub/releases/latest/download/install.ps1 \| iex` |
+| Your machine | Gentle Shell package (skills + `/mobile` extension) | `gentle-shell -- install git:github.com/JunDavd/gentle-mobile-hub` (or `pi install git:github.com/JunDavd/gentle-mobile-hub`) |
+
+`install.sh` accepts `VERSION=v0.2.0` and `INSTALL_DIR=...` (default `~/.local/bin`); `install.ps1` accepts `-Version`, `-InstallDir` and `-AddToPath`. Both refuse to install when the download does not match the release `SHA256SUMS`. Prefer reading a script before piping it to a shell. With Go 1.24+ you can also run `go install github.com/JunDavd/gentle-mobile-hub/cmd/gentle-mobile-hub@latest`.
+
+### The `/mobile` extension
+
+The package registers the hub as an MCP server automatically when `GENTLE_MOBILE_TOKEN` is set in the environment and a hub URL is known. The token is read from the environment only; it is never written to disk.
+
+| Command | What it does |
+|---|---|
+| `/mobile setup [url]` | Saves the hub URL (for example `http://mac-mini.tailnet.ts.net:8787`) to `~/.config/gentle-mobile-hub/client.json`, checks `/healthz` and Tailscale, and registers the MCP server. `GENTLE_MOBILE_URL` overrides the saved URL. |
+| `/mobile status` | Shows the URL and its source, whether the token is set, hub health and version, and whether authenticated `tools/list` works (401 means a missing or mismatched token). |
+| `/mobile run app.apk [app.zip]` | Uploads an Android `.apk` and/or a ZIP with one iOS Simulator `.app`, then asks the agent to boot one device per platform, install, and open the live previews side by side. You build the app (for iOS without a Mac: EAS Build with a simulator profile). |
+
+The agent also gets a `mobile_upload_artifact` tool, so it can stage builds without ever handling the token.
+
 ## Quickstart (3 Steps)
 
 ### 1. Install, verify prerequisites, and start `gentle-mobile-hub` on the emulator host
 
-Install via Go (Go 1.24+):
-
-```bash
-go install github.com/JunDavd/gentle-mobile-hub/cmd/gentle-mobile-hub@latest
-```
+Install the server with one of the commands in [Install](#install).
 
 Choose a platform and install its tools on the host:
 
@@ -53,6 +74,8 @@ if (-not $env:GENTLE_MOBILE_TOKEN) { throw "Load the server token first" }
 > **Local-only mode:** When binding to loopback (`127.0.0.1:8787`, the default), `GENTLE_MOBILE_TOKEN` is optional. Binding outside loopback without a token is rejected at startup.
 
 ### 2. Connect from Gentle Shell (Windows/WSL or Linux)
+
+With the package installed, export `GENTLE_MOBILE_TOKEN` before launching Gentle Shell and run `/mobile setup http://<HOST>:8787`, then `/mobile status`. The manual registration below works without the package.
 
 Replace `<HOST>` with the host's private DNS name **before running**. Register the variable name, not its value. Launch Gentle Shell with the client variable exported, including on subsequent launches.
 
@@ -156,6 +179,10 @@ make cross-build
 make vet
 make race
 ```
+
+## Releasing
+
+`make release-assets VERSION=v0.2.0` builds the binaries for macOS (arm64/amd64), Linux (amd64/arm64) and Windows (amd64) into `dist/release/` with `SHA256SUMS`, both installers and the Homebrew formula. Pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, builds and publishes the GitHub release, and updates `JunDavd/homebrew-tap` when the `HOMEBREW_TAP_TOKEN` secret exists. See [docs/publishing.md](docs/publishing.md) for the Gentle Hub listing checklist.
 
 ## Further Reading
 
