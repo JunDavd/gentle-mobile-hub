@@ -1,0 +1,58 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # Job-level so the tap step's `if` can test it; GitHub masks it in logs.
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test ./...
+          npm test
+          make test-scripts
+
+      - name: Build release assets
+        run: make release-assets VERSION="${GITHUB_REF_NAME}"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/release/* --generate-notes --verify-tag
+
+      - name: Update Homebrew tap
+        if: ${{ env.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/JunDavd/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          cp dist/release/gentle-mobile-hub.rb tap/Formula/gentle-mobile-hub.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/gentle-mobile-hub.rb
+          if git diff --cached --quiet; then
+            echo "Formula unchanged"
+          else
+            git commit -m "gentle-mobile-hub ${GITHUB_REF_NAME}"
+            git push origin HEAD
+          fi
