@@ -5,8 +5,16 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSession(t *testing.T) {
@@ -57,5 +65,112 @@ func TestLocalControl(t *testing.T) {
 	}
 	if ctx.Err() == nil {
 		t.Fatal("no cancellation")
+	}
+}
+
+func TestBootResponseLost(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path)
+		if len(calls) == 1 {
+			fmt.Fprint(w, `{"result":{"structuredContent":{"devices":[{"name":"test_login","state":"booted","id":"emulator-5678"}]}}}`)
+			return
+		}
+		body := make([]byte, r.ContentLength)
+		r.Body.Read(body)
+		if !strings.Contains(string(body), "device_shutdown") || !strings.Contains(string(body), "emulator-5678") {
+			t.Error("wrong device")
+		}
+		fmt.Fprint(w, `{"result":{"structuredContent":{"shutdown":true}}}`)
+	}))
+	defer srv.Close()
+	prev := local
+	defer func() { local = prev }()
+	local = srv.Client()
+	local.Transport = reroute{local.Transport, srv.Listener.Addr().String()}
+	s := session{host: "localhost"}
+	if err := s.reconcileBoot(); err != nil || len(calls) != 2 {
+		t.Fatalf("calls %v err %v", calls, err)
+	}
+}
+
+type reroute struct {
+	http.RoundTripper
+	addr string
+}
+
+func (r reroute) RoundTrip(req *http.Request) (*http.Response, error) {
+	req.URL.Host = r.addr
+	return r.RoundTripper.RoundTrip(req)
+}
+
+func TestPreviewOrder(t *testing.T) {
+	for _, order := range []string{"cli-first", "browser-first"} {
+		t.Run(order, func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, "Programs/Gentle Shell")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			fake := `#!/bin/sh
+if [ "$ORDER" = cli-first ]; then
+ (sleep 0.2; curl -fsS -o /dev/null "$3") </dev/null >/dev/null 2>&1 &
+else
+ curl -fsS -o /dev/null "$3" || exit 1
+fi
+echo '{"ok":{"tab":"7"}}'
+`
+			if err := os.WriteFile(filepath.Join(dir, "gentle-shell-gpui.exe"), []byte(fake), 0700); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `["emulator-5554"]`) }))
+			defer srv.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "node", "-e", windows, "preview", "test", "emulator-5554")
+			cmd.Stdin = strings.NewReader(srv.URL + "/?token=fake")
+			cmd.Env = append(os.Environ(), "LOCALAPPDATA="+root, "ORDER="+order)
+			if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "7" {
+				t.Fatalf("%s %v", out, err)
+			}
+		})
+	}
+}
+
+func TestPreviewCancellation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("MARK", dir+"/created")
+	fake := `#!/bin/sh
+if [ "$3" = preview ];then
+ touch "$MARK"; sleep .3; echo 42; exit 1
+fi
+[ "$3" = close ] && [ "$6" = 42 ]
+`
+	if err := os.WriteFile(dir+"/node.exe", []byte(fake), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s := session{ctx: ctx}
+	done := make(chan error, 1)
+	go func() { done <- s.acquirePreview() }()
+	deadline := time.After(3 * time.Second)
+	for {
+		if _, err := os.Stat(dir + "/created"); err == nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("no tab")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("expected helper error")
+	}
+	if err := s.windows(t.Context(), "close"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -36,9 +36,12 @@ if (action === 'close' || action === 'check') {
       headers: {Authorization: 'Bearer ' + url.searchParams.get('token')}, redirect: 'error'
     });
     if (!response.ok || !(await response.text()).includes(JSON.stringify(serial))) process.exit(1);
+    let visited = false, acquired = false;
     const server = require('node:http').createServer((req, res) => {
       if (req.url !== route || req.method !== 'GET') return res.writeHead(404).end();
+      visited = true;
       server.close();
+      if (acquired) clearTimeout(timer);
       res.writeHead(302, {Location: url.href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', Connection: 'close'}).end();
 
     });
@@ -46,11 +49,12 @@ if (action === 'close' || action === 'check') {
       const entry = 'http://127.0.0.1:' + server.address().port + route;
       cp.execFile(gpui, ['--browser', 'open', entry, '--profile', 'private', '--json'],
         {windowsHide: true, timeout: 30000}, (err, stdout) => {
-          if (err || server.listening) process.exit(1);
+          if (err) process.exit(1);
           const {ok} = JSON.parse(stdout);
           if (!/^\d+$/.test(ok.tab)) process.exit(1);
           console.log(ok.tab);
-          clearTimeout(timer);
+          acquired = true;
+          if (visited) clearTimeout(timer);
         });
     });
   }

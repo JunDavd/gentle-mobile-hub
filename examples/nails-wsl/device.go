@@ -135,14 +135,39 @@ func (s *session) boot() error {
 		PreviewURL string
 	}
 	if err := s.call("device_boot", "device", avd, &result); err != nil {
-		return err
+		return errors.Join(err, s.reconcileBoot())
 	}
 	if !regexp.MustCompile(`^emulator-[0-9]+$`).MatchString(result.Device.ID) {
-		return errors.New("invalid emulator serial")
+		return errors.Join(errors.New("invalid emulator serial"), s.reconcileBoot())
 	}
 	s.serial = result.Device.ID
 	s.previewURL = result.PreviewURL
 	return nil
+}
+
+// check confirmed that this dedicated AVD was stopped before our boot request.
+func (s *session) reconcileBoot() error {
+	var list struct {
+		Devices []struct{ Name, ID, State string }
+	}
+	if err := s.call("device_list", "", "", &list); err != nil {
+		return fmt.Errorf("inspect test_login manually: %w", err)
+	}
+	var serial string
+	for _, d := range list.Devices {
+		if d.Name != avd || d.State != "booted" {
+			continue
+		}
+		if serial != "" || !regexp.MustCompile(`^emulator-[0-9]+$`).MatchString(d.ID) {
+			return errors.New("ambiguous test_login identity; inspect manually")
+		}
+		serial = d.ID
+	}
+	if serial == "" {
+		return errors.New("boot uncertain; check test_login for delayed startup")
+	}
+	s.serial = serial
+	return s.shutdown()
 }
 func (s *session) connect() error {
 	if err := s.ctx.Err(); err != nil {
@@ -180,7 +205,14 @@ func (s *session) preview() error {
 	if !strings.HasPrefix(s.previewURL, "http://"+s.host+":3400/?token=") {
 		return errors.New("unexpected Expo preview origin")
 	}
-	return s.windows(s.ctx, "preview")
+	return s.acquirePreview()
+}
+func (s *session) acquirePreview() error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	// Let the bounded helper report the tab even if stop arrives during open.
+	return errors.Join(s.windows(context.WithoutCancel(s.ctx), "preview"), s.ctx.Err())
 }
 func (s *session) windows(ctx context.Context, action string) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
@@ -193,11 +225,11 @@ func (s *session) windows(ctx context.Context, action string) error {
 		cmd.Stdin = strings.NewReader(s.previewURL)
 	}
 	out, err := cmd.Output()
+	if action == "preview" && regexp.MustCompile(`^[0-9]+$`).Match(bytes.TrimSpace(out)) {
+		s.tab = strings.TrimSpace(string(out))
+	}
 	if err != nil {
 		return fmt.Errorf("Windows %s failed: %w", action, err)
-	}
-	if action == "preview" {
-		s.tab = strings.TrimSpace(string(out))
 	}
 	return nil
 }
