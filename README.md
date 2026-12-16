@@ -161,3 +161,22 @@ make race
 
 - [Architecture & Security Design](docs/architecture.md) — hexagonal ports, Tailscale sequence flow, and v0.2 roadmap.
 - [Gentle Shell Agent Skill](skills/gentle-mobile-hub/SKILL.md) — operational instructions for AI agents controlling remote devices.
+
+## Nails development on WSL
+
+This local example uses an existing Windows hub, not a new remote code execution tool.
+Build in the hub repository with `go build -o dist/nails-wsl ./examples/nails-wsl`.
+From the trusted Nails monorepo root, run `~/limrun-hub/dist/nails-wsl start`.
+Wait for `Ready:`. Edit files locally for Fast Refresh. Stop with Ctrl+C or run
+`~/limrun-hub/dist/nails-wsl stop` in another shell. Stop requests cancellation;
+the start process reports cleanup failures and may finish an in-flight boot first.
+
+Requires WSL NAT and localhost forwarding, the local `~/.local/bin/gentle-mobile-wsl`
+launcher (its private `header <gateway>` mode supplies the bearer), a private user
+runtime directory, Windows Node on PATH, GPUI and its device tools, Android SDK
+at `C:\Android`, and the Nails development build on a stopped `test_login` AVD.
+The local launcher is machine-specific and not bundled. Use a dedicated AVD;
+do not start other sessions against it. Metro uses port 8081, the installed Expo
+CLI, offline mode and no dotenv autoload. The hub itself stays available after stop.
+If the launcher crashes, inspect the device, Metro and the user runtime socket
+before starting another session. See [agent instructions](skills/nails-wsl/SKILL.md).
