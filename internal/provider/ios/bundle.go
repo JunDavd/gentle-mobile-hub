@@ -24,6 +24,7 @@ const (
 // authority on compatibility with the selected simulator runtime.
 func (p *Provider) installBundle(ctx context.Context, deviceID, artifact string) error {
 	errBundle := errors.Join(domain.ErrSimulatorBundle, domain.ErrUnsupportedArtifact)
+	artifact = strings.TrimRight(artifact, string(filepath.Separator)+"/")
 	bundle := artifact
 	switch strings.ToLower(filepath.Ext(artifact)) {
 	case ".app":
@@ -52,10 +53,8 @@ func (p *Provider) installBundle(ctx context.Context, deviceID, artifact string)
 	}
 	result, err = p.runner.Run(ctx, "xcrun", "simctl", "install", deviceID, bundle)
 	if err != nil {
-		if detail := strings.TrimSpace(result.Stderr); detail != "" {
-			return fmt.Errorf("xcrun simctl install: %w (%s)", err, strings.ReplaceAll(detail, bundle, "<bundle>"))
-		}
-		return fmt.Errorf("xcrun simctl install: %w", err)
+		detail := strings.ReplaceAll(strings.TrimSpace(result.Stderr), bundle, "<bundle>")
+		return fmt.Errorf("xcrun simctl install on %q: %w (stderr: %s)", deviceID, err, detail)
 	}
 	return nil
 }

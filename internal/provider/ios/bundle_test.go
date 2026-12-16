@@ -84,3 +84,25 @@ func TestInstallSimulatorBundle(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectAppDirectoryInstall(t *testing.T) {
+	bundle := filepath.Join(t.TempDir(), "Example.app")
+	for _, suffix := range []string{"/", ""} {
+		t.Run("suffix="+suffix, func(t *testing.T) {
+			runner := &fakeRunner{handlers: []func(string, []string) (domain.CommandResult, error, bool){func(name string, args []string) (domain.CommandResult, error, bool) {
+				if name == "/usr/bin/plutil" && args[len(args)-1] == filepath.Join(bundle, "Info.plist") {
+					return domain.CommandResult{Stdout: "iPhoneSimulator"}, nil, true
+				}
+				if name == "xcrun" && strings.Join(args, " ") == "simctl install UDID-1 "+bundle {
+					return domain.CommandResult{Stderr: "Insufficient disk space: " + bundle}, errors.New("exit status 1"), true
+				}
+				t.Fatalf("unexpected invocation %q %q", name, args)
+				return domain.CommandResult{}, nil, false
+			}}}
+			err := New(runner, Options{GOOS: "darwin"}).Install(t.Context(), "UDID-1", bundle+suffix)
+			if err == nil || err.Error() != `xcrun simctl install on "UDID-1": exit status 1 (stderr: Insufficient disk space: <bundle>)` {
+				t.Fatalf("unexpected diagnostic: %v", err)
+			}
+		})
+	}
+}
