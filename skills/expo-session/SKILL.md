@@ -15,11 +15,12 @@ Use for a trusted Expo app in WSL with a compatible Android development build al
 
 - Local Expo config executes project code. Use only a trusted checkout. Never print tokens, preview URLs or raw project config.
 - Do not edit the app, install packages, sign in or stop other users' processes to start a preview.
+- Never send project files or executable commands to MCP. Do not modify user data or replace an active Metro server.
 - Do not take over an existing emulator. One session per WSL user.
 
 ## Decision Gates
 
-- Start from the current workspace. If multiple apps or stopped AVDs match, ask the developer to select one unless already specified. Use `--project DIR` and `--device NAME` to disambiguate.
+- Start from the current workspace. If multiple apps or stopped AVDs match, ask the developer to select one unless already specified. Use `--device NAME` for an AVD. For multiple apps with a shared Expo CLI, use `--workspace . --project apps/mobile` only from a trusted root. The app directory must be relative to and inside that workspace. With `--project DIR` alone, the CLI must be inside DIR.
 - Use `--scheme` and `--package` only for known dev build overrides; normally use auto-detection. Use `--port` only when requested.
 
 ## Execution Steps

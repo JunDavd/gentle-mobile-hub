@@ -197,3 +197,22 @@ func TestDevLink(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestWorkspaceFlags(t *testing.T) {
+	if os.Getenv("EXPO_TEST_CLI") == "1" {
+		os.Args = append([]string{"expo-session"}, os.Args[3:]...)
+		main()
+		os.Exit(0)
+	}
+	for _, args := range [][]string{{"start", "--workspace", "."}, {"start", "--workspace=", "--project", "apps/b"}, {"start", "--workspace", ".", "--project="}} {
+		cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestWorkspaceFlags$", "--"}, args...)...)
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), "EXPO_TEST_CLI=1")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err == nil || cmd.ProcessState.ExitCode() != 1 || len(out) != 0 || stderr.String() != "--workspace requires a nonempty workspace and --project directory\n" {
+			t.Fatalf("%v: %q %q %v", args, out, stderr.String(), err)
+		}
+	}
+}

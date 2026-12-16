@@ -102,7 +102,11 @@ func (s *session) call(tool, key, value string, out any) error {
 }
 func (s *session) check() error {
 	var err error
-	s.project, err = expoproject.Discover(s.ctx, s.root)
+	if s.workspace != "" {
+		s.project, err = expoproject.Select(s.ctx, s.workspace, s.root)
+	} else {
+		s.project, err = expoproject.Discover(s.ctx, s.root)
+	}
 	if err != nil {
 		return err
 	}

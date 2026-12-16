@@ -184,7 +184,8 @@ expo-session start
   the private WSL gateway (MCP 8787, Expo 3400). Use `GENTLE_MOBILE_TOKEN` for that
   trusted hub or an existing `~/.local/bin/gentle-mobile-wsl header <gateway>` helper.
   Do not expose these ports publicly. Expo config may execute local project code.
-- Resolve multiple matches with `--project ./apps/mobile` or `--device Pixel_API_35`.
+- If several apps share a root Expo CLI, run `expo-session start --workspace . --project apps/mobile`. Trust the whole workspace first: Expo config executes local code. The app path must be relative to that root and resolve inside it. With `--project` alone, discovery never searches above the supplied directory.
+- Select a stopped AVD with `--device Pixel_API_35`.
   Use `--port 8090` for a specific free port. For build variants, pass the installed
   `--package org.example.dev --scheme exp+example` instead of the detected defaults.
 - `Ready:` means the dev client connected and GPUI opened the preview, not that the

@@ -21,10 +21,11 @@ import (
 	"time"
 )
 
-const usage = `Usage: expo-session start [--project DIR] [--device AVD] [--port PORT] [--scheme SCHEME] [--package ID]
+const usage = `Usage: expo-session start [--project DIR] [--workspace ROOT] [--device AVD] [--port PORT] [--scheme SCHEME] [--package ID]
        expo-session stop
 Start from a trusted Expo project or workspace. Defaults: current directory, only stopped AVD,
-free Metro port, Expo dev-client scheme and Android package. Stop with Ctrl+C or expo-session stop.`
+free Metro port, Expo dev-client scheme and Android package. Stop with Ctrl+C or expo-session stop.
+For shared dependencies: start --workspace . --project apps/mobile (relative to workspace).`
 
 func main() {
 	if err := cli(os.Args[1:]); err != nil {
@@ -58,7 +59,8 @@ func cli(args []string) error {
 		}
 	}
 	flags := flag.NewFlagSet("start", flag.ContinueOnError)
-	flags.StringVar(&s.root, "project", ".", "trusted Expo app or workspace directory")
+	flags.StringVar(&s.workspace, "workspace", "", "trusted root for shared Expo CLI (requires --project)")
+	flags.StringVar(&s.root, "project", ".", "trusted app or workspace; with --workspace, exact relative app directory")
 	flags.StringVar(&s.avd, "device", "", "stopped Android AVD name")
 	flags.IntVar(&s.port, "port", 0, "Metro port (0 for automatic)")
 	flags.StringVar(&s.scheme, "scheme", "", "installed dev client scheme")
@@ -71,6 +73,18 @@ func cli(args []string) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New(usage)
+	}
+	var workspaceSet, projectSet bool
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "workspace":
+			workspaceSet = true
+		case "project":
+			projectSet = true
+		}
+	})
+	if workspaceSet && (s.workspace == "" || !projectSet || s.root == "") {
+		return errors.New("--workspace requires a nonempty workspace and --project directory")
 	}
 	closeServer, err := control(path, cancel)
 	if err != nil {
@@ -136,15 +150,15 @@ func run(s steps) (err error) {
 }
 
 type session struct {
-	root, scheme, pkg, avd         string
-	port                           int
-	project                        expoproject.Project
-	tools                          wslhost.Host
-	tab                            string
-	ctx                            context.Context
-	host, auth, serial, previewURL string
-	cmd                            *exec.Cmd
-	done                           chan struct{}
+	workspace, root, scheme, pkg, avd string
+	port                              int
+	project                           expoproject.Project
+	tools                             wslhost.Host
+	tab                               string
+	ctx                               context.Context
+	host, auth, serial, previewURL    string
+	cmd                               *exec.Cmd
+	done                              chan struct{}
 }
 
 func (s *session) metro() error {

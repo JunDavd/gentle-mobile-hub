@@ -31,7 +31,60 @@ func Discover(ctx context.Context, start string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
+	return configure(ctx, root, dir)
+}
+
+// Select resolves an exact app relative to an explicitly trusted workspace.
+func Select(ctx context.Context, workspace, app string) (Project, error) {
+	if workspace == "" || !filepath.IsLocal(app) {
+		return Project{}, errors.New("expected a workspace and a relative app directory")
+	}
+	root, err := filepath.Abs(workspace)
+	if err != nil {
+		return Project{}, err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return Project{}, err
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Join(root, app))
+	if err != nil {
+		return Project{}, err
+	}
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || !filepath.IsLocal(rel) {
+		return Project{}, errors.New("app outside trusted workspace")
+	}
+	manifest := filepath.Join(dir, "package.json")
+	info, err := os.Lstat(manifest)
+	if err != nil || !info.Mode().IsRegular() {
+		return Project{}, errors.New("expected a regular app package.json")
+	}
+	ok, err := declaresExpo(manifest)
+	if err != nil {
+		return Project{}, err
+	}
+	if !ok {
+		return Project{}, errors.New("selected directory is not an Expo app")
+	}
+	return configure(ctx, root, dir)
+}
+
+func declaresExpo(path string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	var manifest struct {
+		Dependencies, DevDependencies map[string]string
+	}
+	return json.Unmarshal(data, &manifest) == nil &&
+		(manifest.Dependencies["expo"] != "" || manifest.DevDependencies["expo"] != ""), nil
+}
+
+func configure(ctx context.Context, root, dir string) (Project, error) {
 	var cli string
+	var err error
 	for parent := dir; ; parent = filepath.Dir(parent) {
 		cli, err = exec.LookPath(filepath.Join(parent, "node_modules/.bin/expo"))
 		if err == nil {
@@ -130,15 +183,9 @@ func appDir(ctx context.Context, root string) (string, error) {
 		if entry.Name() != "package.json" || !entry.Type().IsRegular() {
 			return nil
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
+		ok, err := declaresExpo(path)
+		if err != nil || !ok {
 			return err
-		}
-		var manifest struct {
-			Dependencies, DevDependencies map[string]string
-		}
-		if json.Unmarshal(data, &manifest) != nil || (manifest.Dependencies["expo"] == "" && manifest.DevDependencies["expo"] == "") {
-			return nil
 		}
 		if app != "" {
 			return errors.New("multiple Expo apps; specify the app directory")

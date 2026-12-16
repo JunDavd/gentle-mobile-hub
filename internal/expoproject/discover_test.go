@@ -86,3 +86,41 @@ echo '{"slug":"sample","scheme":"custom","plugins":[["expo-dev-client",{"addGene
 		t.Errorf("custom scheme: %+v %v", got, err)
 	}
 }
+
+func TestSelectHoistedApp(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"apps/a", "apps/b", "node_modules/.bin"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if dir != "node_modules/.bin" {
+			if err := os.WriteFile(filepath.Join(root, dir, "package.json"), []byte(`{"dependencies":{"expo":"*"}}`), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	bin := filepath.Join(root, "node_modules/.bin/expo")
+	if err := os.WriteFile(bin, []byte(`#!/bin/sh
+[ "$PWD" = "$APP" ] || exit 1
+echo '{"slug":"second","android":{"package":"io.example.second"}}'
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APP", filepath.Join(root, "apps/b"))
+	if _, err := Discover(t.Context(), root); err == nil {
+		t.Fatal("ambiguous auto-selection")
+	}
+	got, err := Select(t.Context(), root, "apps/b")
+	if err != nil || got != (Project{os.Getenv("APP"), bin, "io.example.second", "exp+second"}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"..", "escape", outside, ""} {
+		if _, err := Select(t.Context(), root, dir); err == nil {
+			t.Fatalf("accepted %q", dir)
+		}
+	}
+}
