@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const cp = require('node:child_process');
 const path = require('node:path');
-const [action, session, serial, tab] = process.argv.slice(1);
+const [action, session, serial, tab, sdk] = process.argv.slice(1);
 
 const gpui = path.join(process.env.LOCALAPPDATA, 'Programs/Gentle Shell/gentle-shell-gpui.exe');
 if (action === 'close' || action === 'check') {
@@ -15,7 +15,7 @@ if (action === 'close' || action === 'check') {
   versions.sort((a, b) => b.localeCompare(a, 'en', {numeric: true}));
   const cli = path.join(root, versions[0], 'node_modules/agent-device/bin/agent-device.mjs');
   // Even session list can start the daemon that later handles MCP actions.
-  const sdk = 'C:\\Android';
+
   const env = {...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk};
   const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH') || 'Path';
   env[key] = [path.dirname(process.execPath), path.join(sdk, 'platform-tools'), path.join(sdk, 'emulator'), env[key]].join(';');

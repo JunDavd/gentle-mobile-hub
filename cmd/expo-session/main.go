@@ -1,25 +1,30 @@
 //go:build linux
 
-// nails-wsl runs on the developer's WSL machine, never on the MCP server.
+// expo-session runs on the developer's WSL machine, never on the MCP server.
 package main
 
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"github.com/JunDavd/gentle-mobile-hub/internal/expoproject"
+	"github.com/JunDavd/gentle-mobile-hub/internal/wslhost"
 	"io"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
-const usage = "Usage: nails-wsl start | stop\nStart from the trusted Nails repository root. Stop with Ctrl+C or nails-wsl stop."
+const usage = `Usage: expo-session start [--project DIR] [--device AVD] [--port PORT] [--scheme SCHEME] [--package ID]
+       expo-session stop
+Start from a trusted Expo project or workspace. Defaults: current directory, only stopped AVD,
+free Metro port, Expo dev-client scheme and Android package. Stop with Ctrl+C or expo-session stop.`
 
 func main() {
 	if err := cli(os.Args[1:]); err != nil {
@@ -28,8 +33,8 @@ func main() {
 	}
 }
 func cli(args []string) error {
-	path := "/run/user/" + strconv.Itoa(os.Getuid()) + "/nails-wsl.sock"
-	if len(args) != 1 {
+	path := "/run/user/" + strconv.Itoa(os.Getuid()) + "/expo-session.sock"
+	if len(args) == 0 || args[0] != "start" && len(args) != 1 {
 		return errors.New(usage)
 	}
 	switch args[0] {
@@ -44,12 +49,35 @@ func cli(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	s := &session{ctx: ctx}
+	// Do not pass the hub bearer through to Expo config, Metro or Windows helpers.
+	if token := os.Getenv("GENTLE_MOBILE_TOKEN"); token != "" {
+		s.auth = "Bearer " + token
+		if err := os.Unsetenv("GENTLE_MOBILE_TOKEN"); err != nil {
+			return err
+		}
+	}
+	flags := flag.NewFlagSet("start", flag.ContinueOnError)
+	flags.StringVar(&s.root, "project", ".", "trusted Expo app or workspace directory")
+	flags.StringVar(&s.avd, "device", "", "stopped Android AVD name")
+	flags.IntVar(&s.port, "port", 0, "Metro port (0 for automatic)")
+	flags.StringVar(&s.scheme, "scheme", "", "installed dev client scheme")
+	flags.StringVar(&s.pkg, "package", "", "installed Android package override")
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New(usage)
+	}
 	closeServer, err := control(path, cancel)
 	if err != nil {
 		return fmt.Errorf("session lock: %w", err)
 	}
 	defer closeServer()
-	s := &session{ctx: ctx}
+
 	return run(steps{s.check, s.metro, s.boot, s.connect, s.preview, s.wait, s.disconnect, s.shutdown, s.stop})
 }
 
@@ -60,8 +88,11 @@ func control(path string, cancel func()) (func(), error) {
 		return nil, err
 	}
 	go func() {
-		c, err := ln.Accept()
-		if err == nil {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
 			cancel()
 			c.Close()
 		}
@@ -105,6 +136,10 @@ func run(s steps) (err error) {
 }
 
 type session struct {
+	root, scheme, pkg, avd         string
+	port                           int
+	project                        expoproject.Project
+	tools                          wslhost.Host
 	tab                            string
 	ctx                            context.Context
 	host, auth, serial, previewURL string
@@ -113,15 +148,11 @@ type session struct {
 }
 
 func (s *session) metro() error {
-	expo, err := filepath.Abs("node_modules/.bin/expo")
-	if err != nil {
-		return err
-	}
-	s.cmd = exec.Command(expo, "start", "--dev-client", "--localhost", "--port", "8081")
-	s.cmd.Dir = "apps/mobile"
-	s.cmd.Env = append(os.Environ(), "EXPO_NO_TELEMETRY=1", "EXPO_OFFLINE=1", "EXPO_NO_DOTENV=1")
+	s.cmd = exec.Command(s.project.CLI, "start", "--dev-client", "--localhost", "--port", strconv.Itoa(s.port), "--scheme", s.scheme)
+	s.cmd.Dir = s.project.Dir
+	s.cmd.Env = append(os.Environ(), "EXPO_NO_TELEMETRY=1", "EXPO_OFFLINE=1")
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err = s.cmd.Start(); err != nil {
+	if err := s.cmd.Start(); err != nil {
 		return fmt.Errorf("start Metro: %w", err)
 	}
 	s.done = make(chan struct{})
@@ -145,7 +176,7 @@ func (s *session) stop() error {
 	}
 }
 func (s *session) wait() error {
-	fmt.Println("Ready: Nails on", s.serial, "— GPUI preview opened. Use nails-wsl stop to finish.")
+	fmt.Println("Ready:", s.pkg, "on", s.serial, "Metro port", s.port, "— GPUI preview opened. Use expo-session stop to finish.")
 	select {
 	case <-s.ctx.Done():
 		return nil

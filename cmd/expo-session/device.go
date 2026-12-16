@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/JunDavd/gentle-mobile-hub/internal/expoproject"
+	"github.com/JunDavd/gentle-mobile-hub/internal/wslhost"
 	"io"
 	"net"
 	"net/http"
@@ -18,14 +20,30 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const adb = "/mnt/c/Android/platform-tools/adb.exe"
-const avd = "test_login"
-const pkg = "com.nailssi.app"
-const port = "tcp:8081"
+type candidate struct{ Name, State string }
+
+func choose(devices []candidate, requested string) (string, error) {
+	var names []string
+	for _, d := range devices {
+		if d.State == "shutdown" && d.Name != "" && (requested == "" || d.Name == requested) {
+			names = append(names, d.Name)
+		}
+	}
+	if len(names) != 1 {
+		return "", fmt.Errorf("choose one stopped AVD with --device (matches: %q)", names)
+	}
+	return names[0], nil
+}
+func (s *session) metroURL() string { return "http://127.0.0.1:" + strconv.Itoa(s.port) }
+func (s *session) link() string {
+	return s.scheme + "://expo-development-client/?url=" + url.QueryEscape(s.metroURL())
+}
+func (s *session) reversePort() string { return "tcp:" + strconv.Itoa(s.port) }
 
 //go:embed windows.cjs
 var windows string
@@ -83,18 +101,25 @@ func (s *session) call(tool, key, value string, out any) error {
 	return nil
 }
 func (s *session) check() error {
-	data, err := os.ReadFile("apps/mobile/app.json")
-	var app struct {
-		Expo struct{ Android struct{ Package string } }
-	}
-	if err != nil || json.Unmarshal(data, &app) != nil || app.Expo.Android.Package != pkg {
-		return errors.New("run from the Nails repository root")
-	}
-	ln, err := net.Listen("tcp4", "127.0.0.1:8081")
+	var err error
+	s.project, err = expoproject.Discover(s.ctx, s.root)
 	if err != nil {
-		return errors.New("Metro port 8081 is busy")
+		return err
 	}
-	ln.Close()
+	if s.scheme == "" {
+		s.scheme = s.project.Scheme
+	}
+	if s.pkg == "" {
+		s.pkg = s.project.Package
+	}
+	if !regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.\-]*$`).MatchString(s.scheme) || !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$`).MatchString(s.pkg) {
+		return errors.New("invalid Android package or dev-client scheme")
+	}
+	s.tools, err = wslhost.Discover(s.ctx, s.port)
+	if err != nil {
+		return err
+	}
+	s.port = s.tools.Port
 	route, err := output(s.ctx, "/usr/sbin/ip", "-4", "route", "show", "default")
 	fields := strings.Fields(route)
 	if err != nil || len(fields) < 3 || !net.ParseIP(fields[2]).IsPrivate() {
@@ -105,36 +130,34 @@ func (s *session) check() error {
 	if err != nil {
 		return err
 	}
-	s.auth, err = output(s.ctx, filepath.Join(home, ".local/bin/gentle-mobile-wsl"), "header", s.host)
+	if s.auth == "" {
+		s.auth, err = output(s.ctx, filepath.Join(home, ".local/bin/gentle-mobile-wsl"), "header", s.host)
+	}
 	if err != nil || !strings.HasPrefix(s.auth, "Bearer ") {
 		return errors.New("Windows hub launcher unavailable")
 	}
 	var list struct {
-		Devices []struct{ Name, State string }
+		Devices []candidate
 	}
 	if err = s.call("device_list", "", "", &list); err != nil {
 		return err
 	}
-	for _, d := range list.Devices {
-		if d.Name == avd && d.State == "shutdown" {
-			return nil
-		}
-	}
-	return errors.New("test_login missing or already in use; refusing to take over")
+	s.avd, err = choose(list.Devices, s.avd)
+	return err
 }
 func (s *session) boot() error {
 	if err := s.until("Metro", 45*time.Second, func() bool {
-		b, e := request(s.ctx, 2*time.Second, "http://127.0.0.1:8081/status", "", nil)
+		b, e := request(s.ctx, 2*time.Second, s.metroURL()+"/status", "", nil)
 		return e == nil && string(b) == "packager-status:running"
 	}); err != nil {
 		return err
 	}
-	fmt.Println("Metro ready. Booting", avd)
+	fmt.Println("Metro ready. Booting", s.avd)
 	var result struct {
 		Device     struct{ ID string }
 		PreviewURL string
 	}
-	if err := s.call("device_boot", "device", avd, &result); err != nil {
+	if err := s.call("device_boot", "device", s.avd, &result); err != nil {
 		return errors.Join(err, s.reconcileBoot())
 	}
 	if !regexp.MustCompile(`^emulator-[0-9]+$`).MatchString(result.Device.ID) {
@@ -151,20 +174,20 @@ func (s *session) reconcileBoot() error {
 		Devices []struct{ Name, ID, State string }
 	}
 	if err := s.call("device_list", "", "", &list); err != nil {
-		return fmt.Errorf("inspect test_login manually: %w", err)
+		return fmt.Errorf("inspect the selected AVD manually: %w", err)
 	}
 	var serial string
 	for _, d := range list.Devices {
-		if d.Name != avd || d.State != "booted" {
+		if d.Name != s.avd || d.State != "booted" {
 			continue
 		}
 		if serial != "" || !regexp.MustCompile(`^emulator-[0-9]+$`).MatchString(d.ID) {
-			return errors.New("ambiguous test_login identity; inspect manually")
+			return errors.New("ambiguous the selected AVD identity; inspect manually")
 		}
 		serial = d.ID
 	}
 	if serial == "" {
-		return errors.New("boot uncertain; check test_login for delayed startup")
+		return errors.New("boot uncertain; check the selected AVD for delayed startup")
 	}
 	s.serial = serial
 	return s.shutdown()
@@ -176,24 +199,24 @@ func (s *session) connect() error {
 	if err := s.windows(s.ctx, "check"); err != nil {
 		return fmt.Errorf("check agent-device for existing session: %w", err)
 	}
-	_, err := output(s.ctx, adb, "-s", s.serial, "reverse", "--no-rebind", port, port)
+	_, err := output(s.ctx, s.tools.ADB, "-s", s.serial, "reverse", "--no-rebind", s.reversePort(), s.reversePort())
 	if err != nil {
 		return fmt.Errorf("adb reverse: %w", err)
 	}
 	return nil
 }
 func (s *session) preview() error {
-	link := "exp+nails://expo-development-client/?url=" + url.QueryEscape("http://127.0.0.1:8081")
-	out, err := output(s.ctx, adb, "-s", s.serial, "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", link, pkg)
+	link := s.link()
+	out, err := output(s.ctx, s.tools.ADB, "-s", s.serial, "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", link, s.pkg)
 	if err != nil || !strings.Contains(out, "Status: ok") {
-		return errors.New("cannot launch Nails; check installed development build")
+		return errors.New("cannot launch Expo app; check installed development build")
 	}
-	if err = s.until("Nails development client", 90*time.Second, func() bool {
-		b, e := request(s.ctx, 3*time.Second, "http://127.0.0.1:8081/json/list", "", nil)
+	if err = s.until("Expo development client", 90*time.Second, func() bool {
+		b, e := request(s.ctx, 3*time.Second, s.metroURL()+"/json/list", "", nil)
 		var apps []struct{ AppID string }
 		if e == nil && json.Unmarshal(b, &apps) == nil {
 			for _, a := range apps {
-				if a.AppID == pkg {
+				if a.AppID == s.pkg {
 					return true
 				}
 			}
@@ -219,7 +242,7 @@ func (s *session) windows(ctx context.Context, action string) error {
 	defer cancel()
 	hash := sha256.Sum256([]byte(s.serial))
 	name := fmt.Sprintf("gmh-android-%x", hash[:16])
-	cmd := exec.CommandContext(ctx, "node.exe", "-e", windows, action, name, s.serial, s.tab)
+	cmd := exec.CommandContext(ctx, "node.exe", "-e", windows, action, name, s.serial, s.tab, s.tools.SDK)
 	cmd.Dir = "/mnt/c"
 	if action == "preview" {
 		cmd.Stdin = strings.NewReader(s.previewURL)
@@ -235,7 +258,7 @@ func (s *session) windows(ctx context.Context, action string) error {
 }
 func (s *session) disconnect() error {
 	err := s.windows(context.Background(), "close")
-	_, reverse := output(context.Background(), adb, "-s", s.serial, "reverse", "--remove", port)
+	_, reverse := output(context.Background(), s.tools.ADB, "-s", s.serial, "reverse", "--remove", s.reversePort())
 	return errors.Join(err, reverse)
 }
 func (s *session) shutdown() error {

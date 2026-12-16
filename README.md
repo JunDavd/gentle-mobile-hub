@@ -162,21 +162,34 @@ make race
 - [Architecture & Security Design](docs/architecture.md) — hexagonal ports, Tailscale sequence flow, and v0.2 roadmap.
 - [Gentle Shell Agent Skill](skills/gentle-mobile-hub/SKILL.md) — operational instructions for AI agents controlling remote devices.
 
-## Nails development on WSL
+## Expo Android sessions on WSL
 
-This local example uses an existing Windows hub, not a new remote code execution tool.
-Build in the hub repository with `go build -o dist/nails-wsl ./examples/nails-wsl`.
-From the trusted Nails monorepo root, run `~/limrun-hub/dist/nails-wsl start`.
-Wait for `Ready:`. Edit files locally for Fast Refresh. Stop with Ctrl+C or run
-`~/limrun-hub/dist/nails-wsl stop` in another shell. Stop requests cancellation;
-the start process reports cleanup failures and may finish an in-flight boot first.
+Use a trusted Expo checkout, a dedicated **stopped** AVD with a compatible Android
+**development build** already installed, and Windows GPUI with Android preview and
+automation configured. This does not compile apps or use Expo Go. The WSL client
+runs Metro locally; the Windows MCP server receives device operations, not source files.
 
-Requires WSL NAT and localhost forwarding, the local `~/.local/bin/gentle-mobile-wsl`
-launcher (its private `header <gateway>` mode supplies the bearer), a private user
-runtime directory, Windows Node on PATH, GPUI and its device tools, Android SDK
-at `C:\Android`, and the Nails development build on a stopped `test_login` AVD.
-The local launcher is machine-specific and not bundled. Use a dedicated AVD;
-do not start other sessions against it. Metro uses port 8081, the installed Expo
-CLI, offline mode and no dotenv autoload. The hub itself stays available after stop.
-If the launcher crashes, inspect the device, Metro and the user runtime socket
-before starting another session. See [agent instructions](skills/nails-wsl/SKILL.md).
+Build in this repository, then run from your Expo app or workspace:
+
+```bash
+mkdir -p ~/.local/bin
+go build -o ~/.local/bin/expo-session ./cmd/expo-session
+# Optional: copy skills/expo-session/SKILL.md to ~/.agents/skills/expo-session/SKILL.md
+cd /path/to/trusted/workspace
+expo-session start
+```
+
+- Requires WSL NAT, localhost forwarding, Windows Node on PATH, Android SDK, the
+  local Expo CLI and a private `/run/user/<uid>`. The Windows hub must listen on
+  the private WSL gateway (MCP 8787, Expo 3400). Use `GENTLE_MOBILE_TOKEN` for that
+  trusted hub or an existing `~/.local/bin/gentle-mobile-wsl header <gateway>` helper.
+  Do not expose these ports publicly. Expo config may execute local project code.
+- Resolve multiple matches with `--project ./apps/mobile` or `--device Pixel_API_35`.
+  Use `--port 8090` for a specific free port. For build variants, pass the installed
+  `--package org.example.dev --scheme exp+example` instead of the detected defaults.
+- `Ready:` means the dev client connected and GPUI opened the preview, not that the
+  app has finished rendering. Edit locally for Fast Refresh. Stop with Ctrl+C or
+  `expo-session stop` from another terminal. Wait for the start process to exit:
+  boot may still be in flight. The shared hub stays up. Use one session per WSL
+  user; keep the selected AVD and Metro port exclusive during use. After a crash,
+  inspect the device, port and runtime socket before starting again.

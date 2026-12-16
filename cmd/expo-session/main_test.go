@@ -73,7 +73,7 @@ func TestBootResponseLost(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.URL.Path)
 		if len(calls) == 1 {
-			fmt.Fprint(w, `{"result":{"structuredContent":{"devices":[{"name":"test_login","state":"booted","id":"emulator-5678"}]}}}`)
+			fmt.Fprint(w, `{"result":{"structuredContent":{"devices":[{"name":"sample_avd","state":"booted","id":"emulator-5678"}]}}}`)
 			return
 		}
 		body := make([]byte, r.ContentLength)
@@ -88,7 +88,7 @@ func TestBootResponseLost(t *testing.T) {
 	defer func() { local = prev }()
 	local = srv.Client()
 	local.Transport = reroute{local.Transport, srv.Listener.Addr().String()}
-	s := session{host: "localhost"}
+	s := session{host: "localhost", avd: "sample_avd"}
 	if err := s.reconcileBoot(); err != nil || len(calls) != 2 {
 		t.Fatalf("calls %v err %v", calls, err)
 	}
@@ -172,5 +172,28 @@ fi
 	}
 	if err := s.windows(t.Context(), "close"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDeviceChoice(t *testing.T) {
+	devices := []candidate{{Name: "A", State: "shutdown"}, {Name: "B", State: "booted"}}
+	if got, err := choose(devices, ""); got != "A" || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := choose(devices, "B"); err == nil {
+		t.Fatal("took running device")
+	}
+	devices = append(devices, candidate{Name: "C", State: "shutdown"})
+	if _, err := choose(devices, ""); err == nil {
+		t.Fatal("ambiguous choice")
+	}
+	if got, err := choose(devices, "C"); got != "C" || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+func TestDevLink(t *testing.T) {
+	s := session{scheme: "exp+sample", port: 8105}
+	if got := s.link(); got != "exp+sample://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8105" {
+		t.Fatal(got)
 	}
 }
