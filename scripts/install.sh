@@ -98,10 +98,11 @@ mkdir -p "$install_dir" || die "cannot create $install_dir"
 staged="$install_dir/.$BIN.$$.tmp"
 cp "$tmp/$asset" "$staged" || die "cannot write to $install_dir"
 chmod 0755 "$staged"
+# Run the staged copy from the destination before replacing anything, so a binary that
+# cannot execute there (noexec mount, wrong platform) never overwrites a working install.
+"$staged" version || die "the downloaded binary does not run from $install_dir; the existing installation was left untouched"
 mv -f "$staged" "$install_dir/$BIN" || die "cannot install to $install_dir/$BIN"
 staged=""
-
-"$install_dir/$BIN" version || die "installed binary did not run: $install_dir/$BIN"
 say "Installed $install_dir/$BIN"
 
 case ":${PATH:-}:" in

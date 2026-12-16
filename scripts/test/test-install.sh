@@ -59,13 +59,13 @@ if run_install "$REL" "$DEST"; then ko "missing checksum entry must fail"; else
 	if grep -q "$ASSET" "$WORK/err" && [ ! -e "$DEST/gentle-mobile-hub" ]; then ok "refuses when SHA256SUMS has no entry and installs nothing"; else ko "missing entry message or leftover file"; fi
 fi
 
-# 4. unsupported arch and OS
+# 4. unsupported arch and OS (env keeps each override scoped to one run)
 DEST="$WORK/bin-arch"
-if GENTLE_MOBILE_HUB_UNAME_M=riscv64 run_install "$WORK/rel-ok" "$DEST"; then ko "unsupported arch must fail"; else
-	if grep -qi "unsupported" "$WORK/err" && [ ! -e "$DEST/gentle-mobile-hub" ]; then ok "rejects an unsupported architecture"; else ko "arch message"; fi
+if env GENTLE_MOBILE_HUB_UNAME_M=riscv64 GENTLE_MOBILE_HUB_DOWNLOAD_BASE="file://$WORK/rel-ok" INSTALL_DIR="$DEST" sh "$INSTALL" >"$WORK/out" 2>"$WORK/err"; then ko "unsupported arch must fail"; else
+	if grep -q "unsupported architecture: riscv64" "$WORK/err" && [ ! -e "$DEST/gentle-mobile-hub" ]; then ok "rejects an unsupported architecture"; else ko "arch message"; fi
 fi
-if GENTLE_MOBILE_HUB_UNAME_S=SunOS run_install "$WORK/rel-ok" "$DEST"; then ko "unsupported OS must fail"; else
-	if grep -qi "unsupported" "$WORK/err" && [ ! -e "$DEST/gentle-mobile-hub" ]; then ok "rejects an unsupported OS"; else ko "os message"; fi
+if env GENTLE_MOBILE_HUB_UNAME_S=SunOS GENTLE_MOBILE_HUB_DOWNLOAD_BASE="file://$WORK/rel-ok" INSTALL_DIR="$DEST" sh "$INSTALL" >"$WORK/out" 2>"$WORK/err"; then ko "unsupported OS must fail"; else
+	if grep -q "unsupported operating system: SunOS" "$WORK/err" && [ ! -e "$DEST/gentle-mobile-hub" ]; then ok "rejects an unsupported OS"; else ko "os message"; fi
 fi
 
 # 5. replacing an existing install keeps the old binary on failure
@@ -73,6 +73,28 @@ DEST="$WORK/bin-keep"; mkdir -p "$DEST"; printf 'old\n' >"$DEST/gentle-mobile-hu
 if run_install "$WORK/rel-bad" "$DEST"; then ko "tampered upgrade must fail"; else
 	if [ "$(cat "$DEST/gentle-mobile-hub")" = "old" ]; then ok "a failed upgrade leaves the previous binary untouched"; else ko "previous binary was replaced"; fi
 fi
+
+# 6. a verified binary that cannot run never replaces the previous one
+REL="$WORK/rel-broken"; DEST="$WORK/bin-broken"
+mkdir -p "$REL" "$DEST"; printf 'old\n' >"$DEST/gentle-mobile-hub"
+printf '#!/bin/sh\nexit 3\n' >"$REL/$ASSET"
+printf '%s  %s\n' "$(sha "$REL/$ASSET")" "$ASSET" >"$REL/SHA256SUMS"
+if run_install "$REL" "$DEST"; then ko "non-running binary must fail"; else
+	left=$(ls -A "$DEST")
+	if [ "$(cat "$DEST/gentle-mobile-hub")" = "old" ] && [ "$left" = "gentle-mobile-hub" ] && grep -q "does not run" "$WORK/err"; then ok "a binary that does not run leaves the previous install untouched"; else ko "non-running binary replaced the install or left files: $left"; fi
+fi
+
+# 7. release URL construction (VERSION with and without v, latest)
+mkdir -p "$WORK/fakebin"
+printf '#!/bin/sh\nfor a; do last=$a; done\necho "$last" >>"%s/urls"\nexit 22\n' "$WORK" >"$WORK/fakebin/curl"
+chmod +x "$WORK/fakebin/curl"
+: >"$WORK/urls"
+for v in v1.2.3 1.2.3 latest; do
+	env VERSION="$v" PATH="$WORK/fakebin:$PATH" INSTALL_DIR="$WORK/bin-url" sh "$INSTALL" >/dev/null 2>&1 || true
+done
+exp1="https://github.com/JunDavd/gentle-mobile-hub/releases/download/v1.2.3/$ASSET"
+exp3="https://github.com/JunDavd/gentle-mobile-hub/releases/latest/download/$ASSET"
+if [ "$(sed -n 1p "$WORK/urls")" = "$exp1" ] && [ "$(sed -n 2p "$WORK/urls")" = "$exp1" ] && [ "$(sed -n 3p "$WORK/urls")" = "$exp3" ]; then ok "builds pinned and latest release URLs"; else ko "release URLs: $(tr '\n' ' ' <"$WORK/urls")"; fi
 
 printf '%s passed, %s failed (%s)\n' "$pass" "$fail" "$(basename "$(readlink -f /proc/$$/exe 2>/dev/null || echo sh)")"
 [ "$fail" -eq 0 ]

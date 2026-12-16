@@ -44,5 +44,12 @@ fi
 
 if sh "$GEN" 2>/dev/null; then ko "usage error expected"; else ok "rejects missing arguments"; fi
 
+for bad in 'v1.2.3#{system("id")}' '1.2' 'v1.2.3;rm' 'latest' '1.2.3-'; do
+	if sh "$GEN" "$bad" "$SUMS" >/dev/null 2>"$WORK/err"; then ko "accepted invalid version $bad"; else
+		grep -q "invalid version" "$WORK/err" && ok "rejects invalid version $bad" || ko "message for $bad"
+	fi
+done
+sh "$GEN" v1.2.3-rc.1 "$SUMS" >/dev/null && ok "accepts a prerelease suffix" || ko "prerelease"
+
 printf '%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

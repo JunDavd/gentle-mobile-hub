@@ -11,7 +11,8 @@ die() { printf 'homebrew-formula: %s\n' "$*" >&2; exit 1; }
 [ $# -eq 2 ] || die "usage: $0 <version> <SHA256SUMS>"
 version=${1#v}
 sums=$2
-[ -n "$version" ] || die "empty version"
+# Strict semver: the value lands in Ruby strings, where #{...} would be evaluated.
+printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || die "invalid version: expected X.Y.Z or X.Y.Z-suffix"
 [ -r "$sums" ] || die "cannot read $sums"
 
 REPO="JunDavd/gentle-mobile-hub"
