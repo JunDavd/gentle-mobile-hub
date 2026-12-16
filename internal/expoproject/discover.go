@@ -37,9 +37,21 @@ func Discover(ctx context.Context, start string) (Project, error) {
 		if err == nil {
 			break
 		}
-		if parent == filepath.Dir(parent) {
+		if parent == root || parent == filepath.Dir(parent) {
 			return Project{}, errors.New("local Expo CLI not found; install project dependencies")
 		}
+	}
+	resolved, err := filepath.EvalSymlinks(cli)
+	if err != nil {
+		return Project{}, err
+	}
+	boundary, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return Project{}, err
+	}
+	rel, err := filepath.Rel(boundary, resolved)
+	if err != nil || !filepath.IsLocal(rel) {
+		return Project{}, errors.New("Expo CLI outside trusted workspace")
 	}
 	cmd := exec.CommandContext(ctx, cli, "config", "--type", "public", "--json")
 	cmd.Dir = dir
@@ -51,7 +63,12 @@ func Discover(ctx context.Context, start string) (Project, error) {
 		return Project{}, errors.New("Expo config failed")
 	}
 	var config struct {
-		Android struct{ Package string }
+		Android struct {
+			Package string
+			Scheme  any
+		}
+		Scheme  any
+		Plugins []any
 		Slug    string
 	}
 	if json.Unmarshal(output, &config) != nil {
@@ -63,7 +80,28 @@ func Discover(ctx context.Context, start string) (Project, error) {
 	if !safeSlug.MatchString(config.Slug) {
 		return Project{}, errors.New("invalid Expo slug")
 	}
-	return Project{dir, cli, config.Android.Package, "exp+" + config.Slug}, nil
+	scheme := "exp+" + config.Slug
+	for _, plugin := range config.Plugins {
+		pair, ok := plugin.([]any)
+		if !ok || len(pair) < 2 || pair[0] != "expo-dev-client" {
+			continue
+		}
+		options, _ := pair[1].(map[string]any)
+		if options["addGeneratedScheme"] == false {
+			// An empty scheme signals that the caller must supply --scheme.
+			scheme = ""
+			for _, raw := range []any{config.Android.Scheme, config.Scheme} {
+				if list, ok := raw.([]any); ok && len(list) > 0 {
+					raw = list[0]
+				}
+				if value, ok := raw.(string); ok && regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*$`).MatchString(value) {
+					scheme = value
+					break
+				}
+			}
+		}
+	}
+	return Project{dir, cli, config.Android.Package, scheme}, nil
 }
 
 func appDir(ctx context.Context, root string) (string, error) {

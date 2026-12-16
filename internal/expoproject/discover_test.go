@@ -60,3 +60,29 @@ echo '{"android":{"package":"`+tt.pkg+`"},"slug":"`+tt.slug+`"}'`)
 		})
 	}
 }
+
+func TestTrustedRootAndDisabledScheme(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	cli := filepath.Join(root, "node_modules/.bin/expo")
+	for _, d := range []string{dir, filepath.Dir(cli)} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"dependencies":{"expo":"*"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+echo '{"slug":"sample","scheme":"custom","plugins":[["expo-dev-client",{"addGeneratedScheme":false}]]}'`
+	if err := os.WriteFile(cli, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Discover(t.Context(), dir); err == nil {
+		t.Error("executed CLI above trusted directory")
+	}
+	got, err := Discover(t.Context(), root)
+	if err != nil || got.Scheme != "custom" {
+		t.Errorf("custom scheme: %+v %v", got, err)
+	}
+}
