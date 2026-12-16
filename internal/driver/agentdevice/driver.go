@@ -2,8 +2,10 @@ package agentdevice
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
@@ -11,6 +13,8 @@ import (
 )
 
 const defaultBinary = "agent-device"
+
+var emulatorSerial = regexp.MustCompile(`^emulator-[0-9]+$`)
 
 // Options configures the agent-device UIDriver adapter.
 type Options struct {
@@ -69,9 +73,17 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		defer cancel()
 	}
 
+	selector := "--device"
+	if req.Platform == domain.PlatformAndroid && emulatorSerial.MatchString(deviceID) {
+		selector = "--serial"
+	}
+	// Keep arbitrary device names out of session paths while reusing the session across calls.
+	digest := sha256.Sum256([]byte(deviceID))
+	session := fmt.Sprintf("gmh-%s-%x", req.Platform, digest[:16])
+	args := []string{string(req.Action), "--platform", string(req.Platform), selector, deviceID, "--session", session}
+
 	switch req.Action {
-	case domain.ActionSnapshot:
-		args := []string{"snapshot", "--platform", string(req.Platform), "--device", deviceID}
+	case domain.ActionSnapshot, domain.ActionLogs:
 		return d.runTextAction(runCtx, cmd, args)
 
 	case domain.ActionPress:
@@ -79,8 +91,7 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		if err != nil {
 			return domain.ActionResult{}, err
 		}
-		args := []string{"press", "--platform", string(req.Platform), "--device", deviceID, target}
-		return d.runTextAction(runCtx, cmd, args)
+		return d.runTextAction(runCtx, cmd, append(args, target))
 
 	case domain.ActionFill:
 		target, err := validateSafeArg("target", req.Target)
@@ -90,23 +101,17 @@ func (d *Driver) Execute(ctx context.Context, req domain.ActionRequest) (domain.
 		if req.Text == "" {
 			return domain.ActionResult{}, fmt.Errorf("%w: text is required for fill action", domain.ErrInvalidInput)
 		}
-		args := []string{"fill", "--platform", string(req.Platform), "--device", deviceID, target, req.Text}
-		return d.runTextAction(runCtx, cmd, args)
+		return d.runTextAction(runCtx, cmd, append(args, target, req.Text))
 
 	case domain.ActionOpen:
 		pkgID, err := validateSafeArg("packageId", req.PackageID)
 		if err != nil {
 			return domain.ActionResult{}, err
 		}
-		args := []string{"open", "--platform", string(req.Platform), "--device", deviceID, pkgID}
-		return d.runTextAction(runCtx, cmd, args)
-
-	case domain.ActionLogs:
-		args := []string{"logs", "--platform", string(req.Platform), "--device", deviceID}
-		return d.runTextAction(runCtx, cmd, args)
+		return d.runTextAction(runCtx, cmd, append(args, pkgID))
 
 	case domain.ActionScreenshot:
-		return d.runScreenshot(runCtx, cmd, req.Platform, deviceID)
+		return d.runScreenshot(runCtx, cmd, args)
 
 	default:
 		return domain.ActionResult{}, fmt.Errorf("%w: unsupported action %q", domain.ErrInvalidInput, req.Action)
@@ -146,7 +151,7 @@ func (d *Driver) runTextAction(ctx context.Context, cmd npmcli.Command, args []s
 	}, nil
 }
 
-func (d *Driver) runScreenshot(ctx context.Context, cmd npmcli.Command, platform domain.Platform, deviceID string) (domain.ActionResult, error) {
+func (d *Driver) runScreenshot(ctx context.Context, cmd npmcli.Command, args []string) (domain.ActionResult, error) {
 	tmpFile, err := os.CreateTemp(d.tempDir, "gentle-mobile-screenshot-*.png")
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("create temp screenshot file: %w", err)
@@ -155,7 +160,7 @@ func (d *Driver) runScreenshot(ctx context.Context, cmd npmcli.Command, platform
 	_ = tmpFile.Close()
 	defer os.Remove(tmpPath)
 
-	args := []string{"screenshot", "--platform", string(platform), "--device", deviceID, tmpPath}
+	args = append(args, tmpPath)
 	res, err := d.runner.Run(ctx, cmd.Path, cmd.Args(args)...)
 	if err != nil {
 		return domain.ActionResult{}, fmt.Errorf("agent-device screenshot: %w (stderr: %s)", err, strings.TrimSpace(res.Stderr))
