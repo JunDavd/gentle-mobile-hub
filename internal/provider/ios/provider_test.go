@@ -205,6 +205,7 @@ func TestProviderDarwinBoot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			bootCalled := false
+			waited := false
 			runner := &fakeRunner{
 				lookPath: map[string]string{"xcrun": "/usr/bin/xcrun"},
 				handlers: []func(string, []string) (domain.CommandResult, error, bool){
@@ -215,6 +216,10 @@ func TestProviderDarwinBoot(t *testing.T) {
 						return domain.CommandResult{}, nil, false
 					},
 					func(name string, args []string) (domain.CommandResult, error, bool) {
+						if name == "xcrun" && strings.Join(args, " ") == "simctl bootstatus "+tt.wantID {
+							waited = true
+							return domain.CommandResult{}, nil, true
+						}
 						if name == "xcrun" && len(args) == 3 && args[0] == "simctl" && args[1] == "boot" {
 							bootCalled = true
 							if args[2] != tt.wantID {
@@ -237,6 +242,9 @@ func TestProviderDarwinBoot(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("Boot(%q) unexpected error = %v", tt.idOrName, err)
+			}
+			if !waited {
+				t.Fatal("missing bootstatus")
 			}
 			if bootCalled != tt.wantBootCalled {
 				t.Fatalf("bootCalled = %v, want %v", bootCalled, tt.wantBootCalled)

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/JunDavd/gentle-mobile-hub/internal/domain"
 )
@@ -15,14 +16,16 @@ const simRuntimePrefix = "com.apple.CoreSimulator.SimRuntime."
 
 // Options configures the iOS Simulator DeviceProvider adapter.
 type Options struct {
+	BootTimeout time.Duration
 	// GOOS overrides runtime.GOOS for cross-platform testing.
 	GOOS string
 }
 
 // Provider manages Apple iOS Simulators via `xcrun simctl` on macOS.
 type Provider struct {
-	runner domain.CommandRunner
-	goos   string
+	bootTimeout time.Duration
+	runner      domain.CommandRunner
+	goos        string
 }
 
 var _ domain.DeviceProvider = (*Provider)(nil)
@@ -33,9 +36,13 @@ func New(runner domain.CommandRunner, opts Options) *Provider {
 	if goos == "" {
 		goos = runtime.GOOS
 	}
+	if opts.BootTimeout <= 0 {
+		opts.BootTimeout = 3 * time.Minute
+	}
 	return &Provider{
-		runner: runner,
-		goos:   goos,
+		bootTimeout: opts.BootTimeout,
+		runner:      runner,
+		goos:        goos,
 	}
 }
 
@@ -90,7 +97,7 @@ func (p *Provider) List(ctx context.Context) ([]domain.Device, error) {
 	return devices, nil
 }
 
-// Boot starts an iOS Simulator matched by UDID or name. If already booted, it returns immediately.
+// Boot starts an iOS Simulator matched by UDID or name. Wait for services even if the simulator was already booted.
 func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, error) {
 	if err := p.requireDarwin(); err != nil {
 		return domain.Device{}, err
@@ -101,6 +108,8 @@ func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, er
 		return domain.Device{}, err
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, p.bootTimeout)
+	defer cancel()
 	devices, err := p.List(ctx)
 	if err != nil {
 		return domain.Device{}, err
@@ -110,17 +119,15 @@ func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, er
 	if !ok {
 		return domain.Device{}, fmt.Errorf("%w: iOS simulator %q not found", domain.ErrNotFound, idOrName)
 	}
-	if target.State == domain.StateBooted {
-		return target, nil
-	}
-
-	res, err := p.runner.Run(ctx, "xcrun", "simctl", "boot", target.ID)
-	if err != nil {
-		if !strings.Contains(strings.ToLower(res.Stderr), "current state: booted") {
+	if target.State != domain.StateBooted && target.State != domain.StateBooting {
+		res, err := p.runner.Run(ctx, "xcrun", "simctl", "boot", target.ID)
+		if err != nil && !strings.Contains(strings.ToLower(res.Stderr), "current state: booted") {
 			return domain.Device{}, fmt.Errorf("xcrun simctl boot %q: %w (stderr: %s)", target.ID, err, strings.TrimSpace(res.Stderr))
 		}
 	}
-
+	if _, err := p.runner.Run(ctx, "xcrun", "simctl", "bootstatus", target.ID); err != nil {
+		return domain.Device{}, fmt.Errorf("wait for iOS simulator %q: %w", target.ID, err)
+	}
 	target.State = domain.StateBooted
 	return target, nil
 }

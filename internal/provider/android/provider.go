@@ -21,6 +21,7 @@ type EmulatorStarter func(ctx context.Context, env []string, bin string, args ..
 
 // Options configures the Android DeviceProvider adapter.
 type Options struct {
+	BootTimeout  time.Duration
 	AndroidHome  string
 	Env          func(string) string
 	Stat         func(string) bool
@@ -31,6 +32,7 @@ type Options struct {
 
 // Provider manages Android Virtual Devices (AVDs) via emulator and adb.
 type Provider struct {
+	bootTimeout  time.Duration
 	runner       domain.CommandRunner
 	androidHome  string
 	env          func(string) string
@@ -65,7 +67,11 @@ func New(runner domain.CommandRunner, opts Options) *Provider {
 		pollInterval = defaultPollInterval
 	}
 
+	if opts.BootTimeout <= 0 {
+		opts.BootTimeout = 3 * time.Minute
+	}
 	return &Provider{
+		bootTimeout:  opts.BootTimeout,
 		runner:       runner,
 		androidHome:  strings.TrimSpace(opts.AndroidHome),
 		env:          envFn,
@@ -202,6 +208,8 @@ func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, er
 		return domain.Device{}, err
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, p.bootTimeout)
+	defer cancel()
 	devices, err := p.List(ctx)
 	if err != nil {
 		return domain.Device{}, err
@@ -216,7 +224,7 @@ func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, er
 		}
 		if d.ID == idOrName || d.Name == idOrName {
 			if d.State == domain.StateBooted {
-				return d, nil
+				return p.waitForAndroid(ctx, d)
 			}
 			copyDev := d
 			target = &copyDev
@@ -250,12 +258,34 @@ func (p *Provider) Boot(ctx context.Context, idOrName string) (domain.Device, er
 				return domain.Device{}, ctx.Err()
 			}
 		} else if ok {
-			return booted, nil
+			return p.waitForAndroid(ctx, booted)
 		}
 
 		select {
 		case <-ctx.Done():
 			return domain.Device{}, fmt.Errorf("wait for android emulator %q to boot: %w", avdName, ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+// ADB accepts commands before Android services finish booting.
+func (p *Provider) waitForAndroid(ctx context.Context, device domain.Device) (domain.Device, error) {
+	adb, err := p.resolveTool("adb")
+	if err != nil {
+		return domain.Device{}, err
+	}
+	env := p.sdkEnv()
+	ticker := time.NewTicker(p.pollInterval)
+	defer ticker.Stop()
+	for {
+		res, err := p.runner.RunWithEnv(ctx, env, adb, "-s", device.ID, "shell", "getprop", "sys.boot_completed")
+		if err == nil && strings.TrimSpace(res.Stdout) == "1" {
+			return device, nil
+		}
+		select {
+		case <-ctx.Done():
+			return domain.Device{}, fmt.Errorf("wait for Android services on %q: %w", device.ID, ctx.Err())
 		case <-ticker.C:
 		}
 	}

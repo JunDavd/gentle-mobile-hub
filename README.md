@@ -84,6 +84,7 @@ CLI flags on `gentle-mobile-hub serve` override environment variables.
 |---|---|---|---|
 | `GENTLE_MOBILE_ADDR` | `--addr` | `127.0.0.1:8787` | HTTP listen address (`host:port`). |
 | `GENTLE_MOBILE_TOKEN` | `--token` | _(empty)_ | Bearer token for `/mcp` and `/v1/artifacts`. **Required** when binding outside loopback. |
+| `GENTLE_MOBILE_BOOT_TIMEOUT` | — | `3m` | Positive timeout for Android system boot or iOS bootstatus, including discovery. Retry `device_boot` after a timeout; the device may still be starting. |
 | `GENTLE_MOBILE_IDLE_TTL` | `--idle-ttl` | `30m` | Duration after which idle booted devices are automatically shut down. |
 | `GENTLE_MOBILE_PUBLIC_HOST` | `--public-host` | _(derived from bind host)_ | Public hostname/IP embedded in streaming `previewUrl` links (e.g. Tailscale MagicDNS). |
 | `GENTLE_MOBILE_HUB_PORT` | `--hub-port` | `3400` | Port used by supervised `expo-device-hub`. |

@@ -266,6 +266,7 @@ func TestProviderBootValidation(t *testing.T) {
 
 func TestProviderBootAlreadyBootedIsIdempotent(t *testing.T) {
 	starterCalled := false
+	checks := 0
 	runner := &fakeRunner{
 		lookPath: map[string]string{
 			"adb":      "/usr/bin/adb",
@@ -273,6 +274,13 @@ func TestProviderBootAlreadyBootedIsIdempotent(t *testing.T) {
 		},
 		handlers: []func(string, []string) (domain.CommandResult, error, bool){
 			func(name string, args []string) (domain.CommandResult, error, bool) {
+				if strings.HasSuffix(name, "adb") && strings.Join(args, " ") == "-s emulator-5554 shell getprop sys.boot_completed" {
+					checks++
+					if checks == 1 {
+						return domain.CommandResult{Stdout: "0"}, nil, true
+					}
+					return domain.CommandResult{Stdout: "1\r\n"}, nil, true
+				}
 				if strings.HasSuffix(name, "emulator") && len(args) == 1 && args[0] == "-list-avds" {
 					return domain.CommandResult{Stdout: "Pixel_8_API_35\n"}, nil, true
 				}
@@ -294,7 +302,7 @@ func TestProviderBootAlreadyBootedIsIdempotent(t *testing.T) {
 	}
 
 	p := New(runner, Options{
-		Env:  func(string) string { return "" },
+		PollInterval: time.Millisecond, Env: func(string) string { return "" },
 		Stat: func(string) bool { return false },
 		Starter: func(ctx context.Context, env []string, bin string, args ...string) error {
 			starterCalled = true
@@ -302,7 +310,9 @@ func TestProviderBootAlreadyBootedIsIdempotent(t *testing.T) {
 		},
 	})
 
-	dev, err := p.Boot(context.Background(), "Pixel_8_API_35")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	dev, err := p.Boot(ctx, "Pixel_8_API_35")
 	if err != nil {
 		t.Fatalf("Boot() error = %v", err)
 	}
@@ -312,6 +322,9 @@ func TestProviderBootAlreadyBootedIsIdempotent(t *testing.T) {
 	if dev.ID != "emulator-5554" || dev.State != domain.StateBooted {
 		t.Fatalf("Boot() device = %+v, want emulator-5554 booted", dev)
 	}
+	if checks != 2 {
+		t.Fatalf("got %d readiness checks, want 2", checks)
+	}
 }
 
 func TestProviderBootLaunchesHeadlessAndPollsUntilBooted(t *testing.T) {
@@ -320,6 +333,7 @@ func TestProviderBootLaunchesHeadlessAndPollsUntilBooted(t *testing.T) {
 	var startedBin string
 	var startedArgs []string
 
+	checks := 0
 	runner := &fakeRunner{
 		lookPath: map[string]string{
 			"adb":      "/sdk/platform-tools/adb",
@@ -327,6 +341,13 @@ func TestProviderBootLaunchesHeadlessAndPollsUntilBooted(t *testing.T) {
 		},
 		handlers: []func(string, []string) (domain.CommandResult, error, bool){
 			func(name string, args []string) (domain.CommandResult, error, bool) {
+				if strings.HasSuffix(name, "adb") && strings.Join(args, " ") == "-s emulator-5554 shell getprop sys.boot_completed" {
+					checks++
+					if checks == 1 {
+						return domain.CommandResult{Stdout: "0"}, nil, true
+					}
+					return domain.CommandResult{Stdout: "1\r\n"}, nil, true
+				}
 				if strings.HasSuffix(name, "emulator") && len(args) == 1 && args[0] == "-list-avds" {
 					return domain.CommandResult{Stdout: "Pixel_8_API_35\n"}, nil, true
 				}
@@ -372,7 +393,9 @@ func TestProviderBootLaunchesHeadlessAndPollsUntilBooted(t *testing.T) {
 		},
 	})
 
-	dev, err := p.Boot(context.Background(), "Pixel_8_API_35")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	dev, err := p.Boot(ctx, "Pixel_8_API_35")
 	if err != nil {
 		t.Fatalf("Boot() error = %v", err)
 	}
@@ -385,6 +408,9 @@ func TestProviderBootLaunchesHeadlessAndPollsUntilBooted(t *testing.T) {
 	}
 	if dev.ID != "emulator-5554" || dev.Name != "Pixel_8_API_35" || dev.State != domain.StateBooted {
 		t.Fatalf("Boot() = %+v, want emulator-5554 Pixel_8_API_35 booted", dev)
+	}
+	if checks != 2 {
+		t.Fatalf("got %d readiness checks, want 2", checks)
 	}
 }
 

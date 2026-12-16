@@ -22,6 +22,7 @@ const (
 type Config struct {
 	Addr          string
 	Token         string
+	BootTimeout   time.Duration
 	IdleTTL       time.Duration
 	PublicHost    string
 	HubPort       int
@@ -36,6 +37,7 @@ type Config struct {
 func Defaults() Config {
 	return Config{
 		Addr:          DefaultAddr,
+		BootTimeout:   3 * time.Minute,
 		IdleTTL:       DefaultIdleTTL,
 		HubPort:       DefaultHubPort,
 		MaxArtifactMB: DefaultMaxArtifactMB,
@@ -59,6 +61,13 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if v, ok := lookup("GENTLE_MOBILE_TOKEN"); ok {
 		cfg.Token = strings.TrimSpace(v)
+	}
+	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_BOOT_TIMEOUT"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("%w: invalid GENTLE_MOBILE_BOOT_TIMEOUT %q: %v", domain.ErrInvalidInput, v, err)
+		}
+		cfg.BootTimeout = d
 	}
 	if v, ok := lookupTrimmed(lookup, "GENTLE_MOBILE_IDLE_TTL"); ok {
 		d, err := time.ParseDuration(v)
@@ -116,6 +125,9 @@ func (c Config) Validate() error {
 		)
 	}
 
+	if c.BootTimeout <= 0 {
+		return fmt.Errorf("%w: GENTLE_MOBILE_BOOT_TIMEOUT must be positive", domain.ErrInvalidInput)
+	}
 	if c.IdleTTL <= 0 {
 		return fmt.Errorf("%w: GENTLE_MOBILE_IDLE_TTL must be positive, got %v", domain.ErrInvalidInput, c.IdleTTL)
 	}

@@ -416,12 +416,13 @@ func runServe(
 	}
 
 	androidProv := android.New(deps.runner, android.Options{
+		BootTimeout: cfg.BootTimeout,
 		AndroidHome: cfg.AndroidHome,
 		Env:         env,
 		Stat:        deps.stat,
 		FileExists:  deps.exists,
 	})
-	iosProv := ios.New(deps.runner, ios.Options{GOOS: deps.goos})
+	iosProv := ios.New(deps.runner, ios.Options{GOOS: deps.goos, BootTimeout: cfg.BootTimeout})
 	streamHub := expohub.New(expohub.Options{
 		BindHost:   extractBindHost(cfg.Addr),
 		PublicHost: cfg.PublicHost,
