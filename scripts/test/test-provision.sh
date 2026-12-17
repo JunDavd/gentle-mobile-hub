@@ -205,6 +205,14 @@ if unit XCODE_XIP_URL="$url" XCODE_XIP_SHA256="$sum" \
 	ok "a cached .xip with the right checksum is not downloaded again"
 else ko "checksum cache hit: $(tr '\n' '|' <"$CALLS")"; fi
 
+# 14b. a .xip that does not expand (for example a resume onto a replaced object) is dropped
+printf '#!/bin/sh\necho "xip $*" >>"%s"\nexit 1\n' "$CALLS" >"$STUBS/xip"
+if unit XCODE_XIP_URL="$url" CURL_BODY="$WORK/badxip" 'step_xcode; echo "failed:$FAILED_OPTIONAL"' &&
+	grep -q "failed: xcode expand" "$WORK/out" && [ -z "$(ls "$WORK/home/.cache/gmh-xcode" 2>/dev/null)" ]; then
+	ok "a .xip that fails to expand is deleted so a re-run downloads it again"
+else ko "failed expand cleanup: $(ls "$WORK/home/.cache/gmh-xcode" 2>/dev/null | tr '\n' ' ')"; fi
+printf '#!/bin/sh\necho "xip $*" >>"%s"\nexit 0\n' "$CALLS" >"$STUBS/xip"
+
 # 15. summary: a tool that exists but fails is not reported as installed
 printf '#!/bin/sh
 echo "xcode-select: error: tool requires Xcode" >&2

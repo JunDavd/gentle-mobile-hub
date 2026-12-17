@@ -163,10 +163,12 @@ step_xcode() {
 		fi
 		log "xcode: expanding"
 		rm -rf "$dir"/Xcode*.app
-		(cd "$dir" && xip --expand "$(basename "$xip")") || { optional_failed "xcode expand"; return; }
+		# A .xip that does not expand is corrupt (for example resumed onto a replaced object);
+		# drop it so a re-run downloads it again instead of resuming onto the bad file.
+		(cd "$dir" && xip --expand "$(basename "$xip")") || { rm -f "$xip"; optional_failed "xcode expand (download removed; re-run)"; return; }
 		local app
 		app=$(find "$dir" -maxdepth 1 -name 'Xcode*.app' | head -n 1 || true)
-		[ -n "$app" ] || { optional_failed "xcode expand (no .app)"; return; }
+		[ -n "$app" ] || { rm -f "$xip"; optional_failed "xcode expand (no .app; download removed)"; return; }
 		sudo mv "$app" "$XCODE_APP" || { optional_failed "xcode move"; return; }
 		rm -rf "$dir"
 	fi
@@ -258,7 +260,7 @@ tool_version() {
 	# A non-zero exit means the tool is present but unusable, such as the xcodebuild
 	# shim of the Command Line Tools when Xcode itself is missing.
 	if [ "$rc" -ne 0 ]; then echo "not working (exit $rc)"; return; fi
-	out=$(printf '%s\n' "$out" | head -n 1)
+	out=$(printf '%s\n' "$out" | head -n 1 || true)
 	echo "${out:-installed (version unknown)}"
 }
 
