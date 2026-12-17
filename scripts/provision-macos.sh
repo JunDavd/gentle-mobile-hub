@@ -163,12 +163,20 @@ step_xcode() {
 		fi
 		log "xcode: expanding"
 		rm -rf "$dir"/Xcode*.app
-		# A .xip that does not expand is corrupt (for example resumed onto a replaced object);
-		# drop it so a re-run downloads it again instead of resuming onto the bad file.
-		(cd "$dir" && xip --expand "$(basename "$xip")") || { rm -f "$xip"; optional_failed "xcode expand (download removed; re-run)"; return; }
+		# An unverified .xip that does not expand may be corrupt (resumed onto a replaced
+		# object): drop it so a re-run downloads it again. A checksum-verified one is intact,
+		# so the cause is local (usually disk space) and it is kept.
+		if ! (cd "$dir" && xip --expand "$(basename "$xip")"); then
+			if [ -n "$sha" ]; then
+				optional_failed "xcode expand (verified download kept; check free disk space, then re-run)"
+			else
+				rm -f "$xip"; optional_failed "xcode expand (unverified download removed; re-run)"
+			fi
+			return
+		fi
 		local app
 		app=$(find "$dir" -maxdepth 1 -name 'Xcode*.app' | head -n 1 || true)
-		[ -n "$app" ] || { rm -f "$xip"; optional_failed "xcode expand (no .app; download removed)"; return; }
+		[ -n "$app" ] || { rm -f "$xip"; optional_failed "xcode expand (archive has no Xcode app; check XCODE_XIP_URL)"; return; }
 		sudo mv "$app" "$XCODE_APP" || { optional_failed "xcode move"; return; }
 		rm -rf "$dir"
 	fi

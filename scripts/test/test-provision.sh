@@ -211,7 +211,21 @@ if unit XCODE_XIP_URL="$url" CURL_BODY="$WORK/badxip" 'step_xcode; echo "failed:
 	grep -q "failed: xcode expand" "$WORK/out" && [ -z "$(ls "$WORK/home/.cache/gmh-xcode" 2>/dev/null)" ]; then
 	ok "a .xip that fails to expand is deleted so a re-run downloads it again"
 else ko "failed expand cleanup: $(ls "$WORK/home/.cache/gmh-xcode" 2>/dev/null | tr '\n' ' ')"; fi
+# 14c. a verified .xip that fails to expand (for example out of disk) is kept
+printf 'verified xcode' >"$WORK/okxip"
+okSum=$(shasum -a 256 "$WORK/okxip" | cut -d' ' -f1)
+if unit XCODE_XIP_URL="$url" XCODE_XIP_SHA256="$okSum" CURL_BODY="$WORK/okxip" 'step_xcode; echo "failed:$FAILED_OPTIONAL"' &&
+	grep -q "free disk space" "$WORK/out" && [ -e "$WORK/home/.cache/gmh-xcode/Xcode-$okSum.xip" ]; then
+	ok "a verified .xip that fails to expand is kept"
+else ko "verified expand failure: $(cat "$WORK/out")"; fi
 printf '#!/bin/sh\necho "xip $*" >>"%s"\nexit 0\n' "$CALLS" >"$STUBS/xip"
+
+# 14d. an archive with no Xcode app is dropped and named as the wrong archive
+: >"$CALLS"
+if unit XCODE_XIP_URL="$url" CURL_BODY="$WORK/badxip" 'step_xcode; echo "failed:$FAILED_OPTIONAL"' &&
+	grep -q "^curl " "$CALLS" && grep -q "no Xcode app" "$WORK/out" && [ -z "$(ls "$WORK/home/.cache/gmh-xcode" 2>/dev/null)" ]; then
+	ok "an archive without Xcode is deleted and reported as the wrong archive"
+else ko "no-app handling: $(cat "$WORK/out")"; fi
 
 # 15. summary: a tool that exists but fails is not reported as installed
 printf '#!/bin/sh
