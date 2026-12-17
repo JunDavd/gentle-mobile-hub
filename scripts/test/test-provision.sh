@@ -52,11 +52,13 @@ while [ \$# -gt 0 ]; do
 	if [ "\$1" = "-o" ]; then out="\$2"; shift; fi
 	shift
 done
+[ -n "\$out" ] && [ -e "\$out" ] && echo "curl resumed-existing \$(basename "\$out")" >>"$CALLS"
 [ -n "\$out" ] && [ -n "\${CURL_BODY:-}" ] && cp "\$CURL_BODY" "\$out"
 exit 0
 EOF
 # tailscale is down: every subcommand fails, as when the daemon is not running.
-printf '#!/bin/sh\nexit 1\n' >"$STUBS/tailscale"
+printf '#!/bin/sh\necho "tailscale $*" >>"%s"\nexit 1\n' "$CALLS" >"$STUBS/tailscale"
+cp "$STUBS/tailscale" "$WORK/tailscale-down"
 printf '#!/bin/sh\necho 1.4.0\n' >"$STUBS/agent-device"
 chmod +x "$STUBS"/*
 
@@ -175,7 +177,86 @@ if unit 'FAILED_OPTIONAL=" tailscaled start"; step_summary'; then
 	else ko "summary content: $(cat "$WORK/out")"; fi
 else ko "summary aborted with Tailscale down: $(cat "$WORK/err")"; fi
 
-# 12. syntax and lint
+# 12. stdin invocation (bash -s < script) still runs the provisioning
+if env PATH="$STUBS:$PATH" HOME="$WORK/home" TMPDIR="$SCRATCH" PROVISION_DRY_RUN=1 bash -s <"$SCRIPT" >"$WORK/out" 2>"$WORK/err" &&
+	grep -q "summary" "$WORK/out"; then ok "runs when piped through stdin"; else ko "stdin invocation: $(cat "$WORK/err")"; fi
+
+# 13. VERSION is only validated when it is used
+if run PROVISION_DRY_RUN=1 VERSION='unrelated/value' GMH_BINARY_URL=https://z.example/b GMH_BINARY_SHA256=abc; then
+	ok "ignores VERSION when GMH_BINARY_URL is set"
+else ko "VERSION must not block GMH_BINARY_URL: $(cat "$WORK/err")"; fi
+
+# 14. Xcode downloads resume without a checksum, never mix sources, and drop stale caches
+url='https://bucket.example/Xcode_26.xip'
+key=$(printf '%s' "$url" | shasum -a 256 | cut -c1-12)
+: >"$CALLS"
+if unit XCODE_XIP_URL="$url?X-Amz-Signature=NEW" CURL_BODY="$WORK/badxip" \
+	'mkdir -p "$HOME/.cache/gmh-xcode"; echo partial >"$HOME/.cache/gmh-xcode/Xcode-'"$key"'.xip"; echo stale >"$HOME/.cache/gmh-xcode/Xcode.xip"; step_xcode'; then
+	if grep -q "curl resumed-existing Xcode-$key.xip" "$CALLS" && [ ! -e "$WORK/home/.cache/gmh-xcode/Xcode.xip" ]; then
+		ok "resumes an unverified download of the same URL and drops stale caches"
+	else ko "unverified resume: $(tr '\n' '|' <"$CALLS")"; fi
+else ko "unverified resume aborted: $(cat "$WORK/err")"; fi
+printf 'cached xcode' >"$WORK/goodxip"
+sum=$(shasum -a 256 "$WORK/goodxip" | cut -d' ' -f1)
+: >"$CALLS"
+if unit XCODE_XIP_URL="$url" XCODE_XIP_SHA256="$sum" \
+	'mkdir -p "$HOME/.cache/gmh-xcode"; cp "'"$WORK/goodxip"'" "$HOME/.cache/gmh-xcode/Xcode-'"$sum"'.xip"; step_xcode' &&
+	grep -q "skipping the download" "$WORK/out" && ! grep -q "^curl" "$CALLS"; then
+	ok "a cached .xip with the right checksum is not downloaded again"
+else ko "checksum cache hit: $(tr '\n' '|' <"$CALLS")"; fi
+
+# 15. summary: a tool that exists but fails is not reported as installed
+printf '#!/bin/sh
+echo "xcode-select: error: tool requires Xcode" >&2
+exit 1
+' >"$STUBS/xcodebuild"
+if unit 'step_summary' && grep -q "Xcode: *not working (exit 1)" "$WORK/out"; then ok "reports a failing xcodebuild shim as not working"; else ko "xcodebuild shim: $(grep Xcode "$WORK/out")"; fi
+printf '#!/bin/sh
+echo "xcodebuild $*" >>"%s"
+exit 0
+' "$CALLS" >"$STUBS/xcodebuild"
+
+# 16. summary with Tailscale up binds serve to the Tailscale address
+printf '#!/bin/sh
+case "$1" in ip) echo 100.64.0.7 ;; status) echo "{\\"DNSName\\": \\"gmh-mac.t.ts.net.\\"}" ;; esac
+' >"$STUBS/tailscale"
+if unit 'step_summary' && grep -q "serve --addr 100.64.0.7:8787 --public-host gmh-mac.t.ts.net" "$WORK/out"; then
+	ok "binds serve to the Tailscale address"
+else ko "serve command: $(grep -i serve "$WORK/out")"; fi
+cp "$WORK/tailscale-down" "$STUBS/tailscale"
+
+# 17. a non-zero doctor is recorded, not fatal
+printf '#!/bin/sh
+exit 0
+' >"$WORK/install.sh"
+printf '#!/bin/sh
+[ "$1" = doctor ] && exit 3
+exit 0
+' >"$STUBS/gentle-mobile-hub"
+if unit CURL_BODY="$WORK/install.sh" 'step_gmh; echo "doctor=$DOCTOR_EXIT"' && grep -q "doctor=3" "$WORK/out"; then
+	ok "a non-zero doctor is recorded, not fatal"
+else ko "doctor exit handling: $(cat "$WORK/err")"; fi
+printf '#!/bin/sh
+echo "gentle-mobile-hub $*" >>"%s"
+exit 0
+' "$CALLS" >"$STUBS/gentle-mobile-hub"
+
+# 18. Android licenses: accepted without hanging on `yes`, and a refusal is fatal
+if unit 'step_android'; then ok "accepts Android licenses (yes ends on SIGPIPE)"; else ko "license acceptance: $(cat "$WORK/err")"; fi
+printf '#!/bin/sh
+case "$*" in *--licenses*) head -n 1 >/dev/null; exit 1 ;; esac
+exit 0
+' >"$STUBS/sdkmanager"
+if unit 'step_android'; then ko "a license refusal must exit non-zero"; elif grep -q "licenses were not accepted" "$WORK/err"; then
+	ok "a license refusal is fatal"
+else ko "license refusal message: $(cat "$WORK/err")"; fi
+printf '#!/bin/sh
+echo "sdkmanager $*" >>"%s"
+exit 0
+' "$CALLS" >"$STUBS/sdkmanager"
+chmod +x "$STUBS"/*
+
+# 19. syntax and lint
 if bash -n "$SCRIPT"; then ok "bash -n"; else ko "bash -n"; fi
 if command -v shellcheck >/dev/null 2>&1; then
 	if shellcheck -s bash --severity=warning "$SCRIPT"; then ok "shellcheck"; else ko "shellcheck"; fi

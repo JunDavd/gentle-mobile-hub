@@ -36,7 +36,6 @@ die() { printf 'provision: %s\n' "$*" >&2; exit 1; }
 is_set() { if [ -n "${1:-}" ]; then echo set; else echo "not set"; fi; }
 is_https() { case "${1:-}" in https://*) return 0 ;; *) return 1 ;; esac; }
 optional_failed() { FAILED_OPTIONAL="$FAILED_OPTIONAL $1"; log "WARNING: $1 failed; continuing"; }
-first_line() { "$@" 2>/dev/null | head -n 1 || true; }
 sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 lower() { printf '%s' "$1" | tr 'A-F' 'a-f'; }
 
@@ -139,13 +138,18 @@ step_xcode() {
 			plan "xcode: accept license, first launch, download the iOS platform"
 			return
 		fi
-		# The cache is keyed by checksum, so a partial download only resumes into the same build.
-		# Without a checksum its identity is unknown, so it starts over.
-		local dir="$HOME/.cache/gmh-xcode" sha xip
+		# The cache file is keyed by the checksum, or without one by the URL minus its query
+		# (a new presigned URL for the same object keeps the key), so a partial download only
+		# resumes into the same source. Caches for any other source are dropped to save disk.
+		local dir="$HOME/.cache/gmh-xcode" sha key xip old
 		sha=$(lower "${XCODE_XIP_SHA256:-}")
-		xip="$dir/Xcode-${sha:-unverified}.xip"
+		key="$sha"
+		[ -n "$key" ] || key=$(printf '%s' "${XCODE_XIP_URL%%\?*}" | shasum -a 256 | cut -c1-12)
+		xip="$dir/Xcode-$key.xip"
 		mkdir -p "$dir" || { optional_failed "xcode cache dir"; return; }
-		[ -n "$sha" ] || rm -f "$xip"
+		for old in "$dir"/*.xip; do
+			if [ -e "$old" ] && [ "$old" != "$xip" ]; then rm -f "$old"; fi
+		done
 		if [ -n "$sha" ] && [ -f "$xip" ] && [ "$(sha256_of "$xip" || true)" = "$sha" ]; then
 			log "xcode: the cached .xip matches its checksum; skipping the download"
 		else
@@ -249,9 +253,13 @@ step_tailscale() {
 # tool exists but prints nothing, or "missing".
 tool_version() {
 	command -v "$1" >/dev/null 2>&1 || { echo missing; return; }
-	local v
-	v=$(first_line "$@")
-	echo "${v:-installed (version unknown)}"
+	local out rc=0
+	out=$("$@" 2>/dev/null) || rc=$?
+	# A non-zero exit means the tool is present but unusable, such as the xcodebuild
+	# shim of the Command Line Tools when Xcode itself is missing.
+	if [ "$rc" -ne 0 ]; then echo "not working (exit $rc)"; return; fi
+	out=$(printf '%s\n' "$out" | head -n 1)
+	echo "${out:-installed (version unknown)}"
 }
 
 ios_runtimes() {
@@ -296,8 +304,11 @@ validate_inputs() {
 	if [ -n "${XCODE_XIP_URL:-}" ] && [ -z "${XCODE_XIP_SHA256:-}" ]; then
 		log "WARNING: XCODE_XIP_SHA256 not set; only Apple's xip signature check protects the download"
 	fi
+	# VERSION is only used without GMH_BINARY_URL; an unrelated exported VERSION must not block it.
 	local re='^(latest|v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)$'
-	[[ "${VERSION:-latest}" =~ $re ]] || die "VERSION must be latest or a release like v0.2.0"
+	if [ -z "${GMH_BINARY_URL:-}" ] && ! [[ "${VERSION:-latest}" =~ $re ]]; then
+		die "VERSION must be latest or a release like v0.2.0"
+	fi
 	if [ -n "${GMH_BINARY_URL:-}" ]; then
 		is_https "$GMH_BINARY_URL" || die "GMH_BINARY_URL must be an https URL"
 		[ -n "${GMH_BINARY_SHA256:-}" ] || die "GMH_BINARY_SHA256 is required with GMH_BINARY_URL"
@@ -318,7 +329,8 @@ main() {
 	step_summary
 }
 
-# Sourcing the file (tests) defines the functions without running anything.
-if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+# Sourcing the file (tests) defines the functions without running anything. Run as a file
+# BASH_SOURCE[0] is $0; piped through stdin (bash -s < file) it is empty: both run main.
+if [ -z "${BASH_SOURCE[0]:-}" ] || [ "${BASH_SOURCE[0]}" = "$0" ]; then
 	main "$@"
 fi
