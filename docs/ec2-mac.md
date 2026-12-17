@@ -36,7 +36,7 @@ Pick an Apple Silicon type (`mac2*`, `mac-m4*`): the Android emulator needs an A
    ```
 
    Preview the plan first with `PROVISION_DRY_RUN=1 bash provision-macos.sh`. Xcode downloads first and resumes on a re-run. The script is idempotent, so re-run it after fixing a failed step. Expect about an hour, most of it for Xcode and the iOS runtime.
-4. Load `GENTLE_MOBILE_TOKEN` in the Mac session (`read -rs GENTLE_MOBILE_TOKEN && export GENTLE_MOBILE_TOKEN`) and run the `gentle-mobile-hub serve ...` command the summary prints. It binds to the Mac's Tailscale address, so a security-group mistake cannot expose the hub.
+4. Open a new login shell (`exec zsh -l`) so `PATH` picks up `~/.local/bin` and the Android SDK that the script added to `~/.zprofile`. Load `GENTLE_MOBILE_TOKEN` (`read -rs GENTLE_MOBILE_TOKEN && export GENTLE_MOBILE_TOKEN`) and run the `gentle-mobile-hub serve ...` command the summary prints. It binds to the Mac's Tailscale address, so a security-group mistake cannot expose the hub. If Tailscale is not up yet, the summary says so instead: run `sudo tailscale up`, then re-run the script.
 5. On your machine, with the same token exported: `/mobile setup http://<mac>.<tailnet>.ts.net:8787`, then `/mobile status`, then `/mobile run app.apk app-simulator.zip`.
 
 ## After the session
